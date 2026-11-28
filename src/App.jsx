@@ -18,7 +18,8 @@ import {
   updateBillStatusInCloud,
   fetchBillsFromCloud,
 } from './lib/supabase';
-import { Eye, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Eye, AlertCircle, CheckCircle2, Save, Printer, ShoppingCart, FileText } from 'lucide-react';
+import { formatCurrency } from './utils/formatters';
 
 export default function App() {
   const { isAuthenticated, currentUser } = useAuth();
@@ -67,6 +68,7 @@ export default function App() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isUsersOpen, setIsUsersOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [mobileTab, setMobileTab] = useState('all'); // 'all' | 'entry' | 'items'
   const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
   const [savedBillsCount, setSavedBillsCount] = useState(0);
   const [batchBillsToPrint, setBatchBillsToPrint] = useState([]);
@@ -375,10 +377,49 @@ export default function App() {
         )}
 
         {/* Main Dashboard Layout */}
-        <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 w-full">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <main className="flex-1 max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-5 w-full pb-28 lg:pb-8">
+          {/* Mobile Quick Tab Switcher (Chrome Mobile) */}
+          <div className="lg:hidden flex items-center p-1 bg-white rounded-xl border border-slate-200 mb-3 shadow-2xs text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setMobileTab('all')}
+              className={`flex-1 py-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                mobileTab === 'all'
+                  ? 'bg-amber-600 text-white font-bold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('entry')}
+              className={`flex-1 py-1.5 rounded-lg text-center transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                mobileTab === 'entry'
+                  ? 'bg-amber-600 text-white font-bold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>1. Enter Items</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('items')}
+              className={`flex-1 py-1.5 rounded-lg text-center transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                mobileTab === 'items'
+                  ? 'bg-amber-600 text-white font-bold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span>2. Active Bill ({items.length})</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
             {/* Left Section (5 cols): Bill Details + Add Items Form */}
-            <div className="lg:col-span-5 space-y-6">
+            <div className={`lg:col-span-5 space-y-4 sm:space-y-6 ${mobileTab === 'items' ? 'hidden lg:block' : 'block'}`}>
               <BillDetailsForm
                 billNo={billNo}
                 setBillNo={setBillNo}
@@ -407,7 +448,7 @@ export default function App() {
             </div>
 
             {/* Right Section (7 cols): Items Table, Summary, and Live Thermal Preview */}
-            <div className="lg:col-span-7 space-y-6">
+            <div className={`lg:col-span-7 space-y-4 sm:space-y-6 ${mobileTab === 'entry' ? 'hidden lg:block' : 'block'}`}>
               {/* Bill Items Table */}
               <BillItemsTable
                 items={items}
@@ -497,6 +538,39 @@ export default function App() {
             </div>
           </div>
         </main>
+
+        {/* Floating Mobile Sticky Bottom Bar (Active on Chrome mobile when bill has items) */}
+        {items.length > 0 && (
+          <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3.5 py-2 shadow-2xl flex items-center justify-between gap-3 animate-in slide-in-from-bottom-2">
+            <div className="min-w-0">
+              <div className="text-[10px] text-slate-500 font-medium">
+                {totalQty} {totalQty === 1 ? 'item' : 'items'} • Table {tableNo}
+              </div>
+              <div className="text-base sm:text-lg font-black text-slate-900 font-mono tracking-tight leading-tight">
+                {formatCurrency(grandTotal)}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleSaveBill}
+                disabled={isSaving}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 flex items-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Save className="w-3.5 h-3.5 text-amber-700" />
+                <span>Save</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white shadow-sm shadow-emerald-600/20 hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Bill</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Footer */}
         <footer className="bg-white border-t border-slate-200 py-3 text-center text-xs text-slate-500">
