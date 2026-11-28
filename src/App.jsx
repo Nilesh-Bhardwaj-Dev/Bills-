@@ -10,6 +10,7 @@ import ConfirmModal from './components/ConfirmModal';
 import BillsHistoryModal from './components/BillsHistoryModal';
 import BatchReceiptPrint from './components/BatchReceiptPrint';
 import LoginModal from './components/LoginModal';
+import UserManagementModal from './components/UserManagementModal';
 import { useAuth } from './context/AuthContext';
 import { useBilling } from './hooks/useBilling';
 import {
@@ -20,7 +21,8 @@ import {
 import { Eye, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function App() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, currentUser } = useAuth();
+  const currentUsername = currentUser?.username || 'admin';
 
   const {
     billData,
@@ -58,11 +60,12 @@ export default function App() {
     loadReferenceBill,
     loadExistingBill,
     refreshDateTime,
-  } = useBilling();
+  } = useBilling(currentUsername);
 
   // Modals state
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isUsersOpen, setIsUsersOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
   const [savedBillsCount, setSavedBillsCount] = useState(0);
@@ -324,6 +327,7 @@ export default function App() {
           onPrint={handlePrint}
           onSaveBill={handleSaveBill}
           onOpenHistory={() => setIsHistoryOpen(true)}
+          onOpenUsers={() => setIsUsersOpen(true)}
           itemCount={items.length}
           savedBillsCount={savedBillsCount}
         />
@@ -533,6 +537,12 @@ export default function App() {
         onPrintSingleBill={handlePrintSingleBillFromHistory}
         onBatchPrint={handleBatchPrint}
         refreshTrigger={historyRefreshTrigger}
+      />
+
+      {/* User Management Modal (Admin) */}
+      <UserManagementModal
+        isOpen={isUsersOpen}
+        onClose={() => setIsUsersOpen(false)}
       />
 
       {/* Confirmation Modal */}

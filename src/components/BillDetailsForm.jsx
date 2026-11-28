@@ -106,18 +106,18 @@ export default function BillDetailsForm({
             </div>
           </div>
 
-          {/* Cashier */}
+          {/* Cashier / User */}
           <div>
             <label className="block font-medium text-slate-700 mb-1">
-              Cashier
+              Cashier / User
             </label>
             <div className="relative">
               <input
                 type="text"
                 value={cashier}
                 onChange={(e) => setCashier(e.target.value)}
-                className="w-full pl-7 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-slate-900 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all"
-                placeholder="biller"
+                className="w-full pl-7 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-slate-900 font-semibold text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all"
+                placeholder="admin"
               />
               <User className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-2" />
             </div>

@@ -129,9 +129,9 @@ export async function saveBillToCloud(billData, status = 'saved') {
 }
 
 /**
- * Fetch bills with optional status and search filtering
+ * Fetch bills with optional status, user/cashier, and search filtering
  */
-export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', limit = 100 } = {}) {
+export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', cashier = 'all', limit = 200 } = {}) {
   let cloudBills = null;
   let cloudError = null;
 
@@ -147,9 +147,13 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', li
         query = query.eq('status', status);
       }
 
+      if (cashier && cashier !== 'all') {
+        query = query.ilike('cashier', cashier);
+      }
+
       if (searchQuery && searchQuery.trim()) {
         const q = searchQuery.trim();
-        query = query.or(`bill_no.ilike.%${q}%,customer_name.ilike.%${q}%`);
+        query = query.or(`bill_no.ilike.%${q}%,customer_name.ilike.%${q}%,cashier.ilike.%${q}%`);
       }
 
       const { data, error } = await query;
@@ -179,12 +183,17 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', li
   if (status && status !== 'all') {
     local = local.filter((b) => b.status === status);
   }
+  if (cashier && cashier !== 'all') {
+    const targetCashier = cashier.toLowerCase().trim();
+    local = local.filter((b) => (b.cashier || '').toLowerCase().trim() === targetCashier);
+  }
   if (searchQuery && searchQuery.trim()) {
     const q = searchQuery.toLowerCase().trim();
     local = local.filter(
       (b) =>
         (b.bill_no && b.bill_no.toLowerCase().includes(q)) ||
-        (b.customer_name && b.customer_name.toLowerCase().includes(q))
+        (b.customer_name && b.customer_name.toLowerCase().includes(q)) ||
+        (b.cashier && b.cashier.toLowerCase().includes(q))
     );
   }
   local.isCloudSynced = false;

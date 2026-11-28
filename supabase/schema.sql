@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.bills (
   order_type TEXT DEFAULT 'Dine In',
   table_no TEXT DEFAULT '1',
   payment_mode TEXT DEFAULT 'Cash',
-  cashier TEXT DEFAULT 'biller',
+  cashier TEXT DEFAULT 'admin',
   paper_width TEXT DEFAULT '80mm',
   items JSONB NOT NULL DEFAULT '[]'::jsonb,
   total_qty NUMERIC NOT NULL DEFAULT 0,
@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_bills_bill_no ON public.bills(bill_no);
 CREATE INDEX IF NOT EXISTS idx_bills_created_at ON public.bills(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bills_status ON public.bills(status);
 CREATE INDEX IF NOT EXISTS idx_bills_customer ON public.bills(customer_name);
+CREATE INDEX IF NOT EXISTS idx_bills_cashier ON public.bills(cashier);
 
 -- 3. GRANT Table and Schema privileges to anon, authenticated, and service_role
 -- (CRITICAL: Fixes PostgreSQL 42501 "permission denied for table bills")
@@ -55,3 +56,32 @@ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.bills;
   END IF;
 END $$;
+
+-- 6. Create app_users table for multi-user management (Admin & Cashiers)
+CREATE TABLE IF NOT EXISTS public.app_users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  username TEXT UNIQUE NOT NULL,
+  password TEXT NOT NULL,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'biller', -- 'admin' | 'biller'
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Indices and privileges for app_users
+CREATE INDEX IF NOT EXISTS idx_users_username ON public.app_users(username);
+GRANT ALL ON TABLE public.app_users TO anon, authenticated, service_role;
+ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow anon all operations on app_users" ON public.app_users;
+CREATE POLICY "Allow anon all operations on app_users" ON public.app_users
+  FOR ALL
+  USING (true)
+  WITH CHECK (true);
+
+-- Seed initial admin and sample cashiers
+INSERT INTO public.app_users (username, password, name, role)
+VALUES
+  ('admin', 'admin@4158', 'Admin', 'admin'),
+  ('user1', 'user1@123', 'User 1', 'biller'),
+  ('user2', 'user2@123', 'User 2', 'biller')
+ON CONFLICT (username) DO NOTHING;

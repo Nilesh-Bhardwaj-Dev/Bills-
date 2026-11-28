@@ -6,7 +6,9 @@ import {
   History,
   Save,
   LogOut,
-  User,
+  Users,
+  Shield,
+  UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -17,10 +19,14 @@ export default function Header({
   onPrint,
   onSaveBill,
   onOpenHistory,
+  onOpenUsers,
   itemCount,
   savedBillsCount = 0,
 }) {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, isAdmin, logout, users } = useAuth();
+
+  const userName = currentUser?.name || currentUser?.username || 'User';
+  const userRole = currentUser?.role || (isAdmin ? 'admin' : 'biller');
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
@@ -40,7 +46,7 @@ export default function Header({
               </span>
             </div>
             <p className="text-xs text-slate-500 font-medium hidden sm:block">
-              Rapid Restaurant Billing & Cloud Bill Archive
+              Rapid Restaurant Billing & Multi-User Cloud Bill Archive
             </p>
           </div>
         </div>
@@ -75,6 +81,24 @@ export default function Header({
               58mm
             </button>
           </div>
+
+          {/* Manage Users Button (Visible to Admin) */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenUsers}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg shadow-2xs transition-colors cursor-pointer"
+              title="Manage Cashier & Admin Users"
+            >
+              <Users className="w-3.5 h-3.5 text-amber-700" />
+              <span>Users</span>
+              {users?.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 bg-amber-600 text-white text-[10px] font-bold rounded-full">
+                  {users.length}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Bills History Button */}
           <button
@@ -135,17 +159,31 @@ export default function Header({
             <span>Print Receipt</span>
           </button>
 
-          {/* Admin User / Logout Button */}
-          <div className="flex items-center pl-1 border-l border-slate-200">
+          {/* Current User Badge & Logout */}
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <div className="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 text-xs">
+              {isAdmin ? (
+                <Shield className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              )}
+              <div className="flex flex-col">
+                <span className="font-bold text-slate-900 leading-tight">
+                  {userName}
+                </span>
+                <span className="text-[10px] text-slate-500 font-mono capitalize leading-tight">
+                  {userRole}
+                </span>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-              title={`Logged in as ${currentUser}. Click to log out.`}
+              className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+              title={`Logged in as ${currentUser?.username}. Click to log out.`}
             >
-              <User className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden md:inline font-semibold">{currentUser}</span>
-              <LogOut className="w-3.5 h-3.5 text-slate-400 hover:text-rose-600" />
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>

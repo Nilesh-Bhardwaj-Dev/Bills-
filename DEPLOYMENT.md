@@ -61,7 +61,13 @@ npx vercel
 
 ---
 
-## Login Information
+## Multi-User & Cashier Login Information
 
-- **Username**: `admin`
-- **Password**: `admin@4158`
+| Role | Username | Password | Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Administrator** | `admin` | `admin@4158` | Full access, user management, view all bills & individual user filters |
+| **Cashier 1** | `user1` | `user1@123` | Create, save, and print bills; view own shift bills |
+| **Cashier 2** | `user2` | `user2@123` | Create, save, and print bills; view own shift bills |
+
+> [!TIP]
+> **Creating More Users**: When logged in as `admin`, click the **Users** button in the top navigation bar to create as many additional cashiers, billers, or administrators as you need. All bills are tagged to the cashier who created them, and the Admin can view bills individually or combined in **Bills History**.
