@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Printer, ZoomIn, ZoomOut, Info } from 'lucide-react';
+import { X, Printer, Info } from 'lucide-react';
 import Receipt from './Receipt';
 
 export default function PrintPreviewModal({

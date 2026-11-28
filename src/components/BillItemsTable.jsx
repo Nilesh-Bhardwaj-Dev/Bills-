@@ -7,7 +7,6 @@ import {
   Check,
   X,
   FileText,
-  AlertCircle,
 } from 'lucide-react';
 import { calculateItemAmount } from '../utils/calculations';
 

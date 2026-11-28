@@ -7,12 +7,24 @@ import BillSummary from './components/BillSummary';
 import Receipt from './components/Receipt';
 import PrintPreviewModal from './components/PrintPreviewModal';
 import ConfirmModal from './components/ConfirmModal';
+import BillsHistoryModal from './components/BillsHistoryModal';
+import BatchReceiptPrint from './components/BatchReceiptPrint';
+import LoginModal from './components/LoginModal';
+import { useAuth } from './context/AuthContext';
 import { useBilling } from './hooks/useBilling';
-import { Eye, Printer, AlertCircle, Sparkles } from 'lucide-react';
+import {
+  saveBillToCloud,
+  updateBillStatusInCloud,
+  fetchBillsFromCloud,
+} from './lib/supabase';
+import { Eye, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function App() {
+  const { isAuthenticated } = useAuth();
+
   const {
     billData,
+    setBillId,
     billNo,
     setBillNo,
     date,
@@ -44,11 +56,19 @@ export default function App() {
     clearItems,
     startNewBill,
     loadReferenceBill,
+    loadExistingBill,
     refreshDateTime,
   } = useBilling();
 
   // Modals state
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
+  const [savedBillsCount, setSavedBillsCount] = useState(0);
+  const [batchBillsToPrint, setBatchBillsToPrint] = useState([]);
+  const [toastNotification, setToastNotification] = useState(null);
+
   const [confirmModalConfig, setConfirmModalConfig] = useState({
     isOpen: false,
     title: '',
@@ -59,18 +79,162 @@ export default function App() {
     onConfirm: () => {},
   });
 
+  // Helper to trigger toast
+  const showToast = (message, type = 'success') => {
+    setToastNotification({ message, type });
+    setTimeout(() => {
+      setToastNotification(null);
+    }, 4000);
+  };
+
   // Close confirm modal helper
   const closeConfirmModal = () => {
     setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
   };
 
-  // Handler for New Bill with confirmation if bill has items
-  const handleNewBillClick = () => {
+  // Keep count of pending unprinted bills for the badge
+  const refreshUnprintedCount = useCallback(async () => {
+    try {
+      const data = await fetchBillsFromCloud({ status: 'saved' });
+      if (Array.isArray(data)) {
+        setSavedBillsCount(data.length);
+      }
+    } catch (err) {
+      console.warn('Error refreshing unprinted bills count:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      refreshUnprintedCount();
+    }
+  }, [isAuthenticated, refreshUnprintedCount, historyRefreshTrigger]);
+
+  // Handler: Save Bill (Print Later)
+  const handleSaveBill = useCallback(async () => {
+    if (items.length === 0) {
+      setError('Cannot save an empty bill. Please add at least one item.');
+      return;
+    }
+    setError('');
+    setIsSaving(true);
+
+    try {
+      const res = await saveBillToCloud(billData, 'saved');
+      if (res && res.bill) {
+        if (res.bill.id) {
+          setBillId(res.bill.id);
+        }
+        setHistoryRefreshTrigger((prev) => prev + 1);
+        showToast(`Bill #${billData.billNo} saved to cloud! You can print it later from Bills History.`);
+
+        // Ask if cashier wants to start fresh new bill for next customer
+        setConfirmModalConfig({
+          isOpen: true,
+          title: `Bill #${billData.billNo} Saved`,
+          message: 'This bill has been saved to the cloud archive. Would you like to start a fresh bill for the next customer?',
+          confirmText: 'Start Next Bill',
+          cancelText: 'Keep Current Bill',
+          confirmVariant: 'success',
+          onConfirm: () => {
+            startNewBill();
+            closeConfirmModal();
+          },
+        });
+      }
+    } catch (err) {
+      setError(`Failed to save bill: ${err.message}`);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [billData, items.length, setError, setBillId, startNewBill]);
+
+  // Handler: Print Bill (Immediately saves to DB with status='printed' and prints receipt)
+  const handlePrint = useCallback(async () => {
+    if (items.length === 0) {
+      setError('Cannot print an empty bill. Please add at least one item.');
+      return;
+    }
+    setError('');
+
+    // Save as printed in Supabase
+    try {
+      const res = await saveBillToCloud(billData, 'printed');
+      if (res && res.bill && res.bill.id) {
+        setBillId(res.bill.id);
+      }
+      setHistoryRefreshTrigger((prev) => prev + 1);
+    } catch (err) {
+      console.warn('Could not update print status before printing:', err);
+    }
+
+    // Trigger browser native print
+    window.print();
+
+    // After printing dialog closes, ask cashier if they want to start a new bill
+    setTimeout(() => {
+      setConfirmModalConfig({
+        isOpen: true,
+        title: 'Bill Printed & Cloud Archived',
+        message: 'The receipt was sent to the printer and recorded as Printed in your database. Would you like to start a fresh new bill for the next customer?',
+        confirmText: 'Start New Bill',
+        cancelText: 'Keep This Bill',
+        confirmVariant: 'success',
+        onConfirm: () => {
+          startNewBill();
+          closeConfirmModal();
+        },
+      });
+    }, 400);
+  }, [billData, items.length, setError, setBillId, startNewBill]);
+
+  // Handler: Batch Print Selected Bills from History
+  const handleBatchPrint = useCallback(async (selectedBills) => {
+    if (!selectedBills || selectedBills.length === 0) return;
+
+    setIsHistoryOpen(false);
+    setBatchBillsToPrint(selectedBills);
+
+    // Wait a tick for BatchReceiptPrint to mount in the DOM
+    setTimeout(async () => {
+      window.print();
+
+      // Mark all batch-printed bills as printed in cloud
+      for (const bill of selectedBills) {
+        if (bill.id) {
+          await updateBillStatusInCloud(bill.id, 'printed');
+        }
+      }
+
+      setBatchBillsToPrint([]);
+      setHistoryRefreshTrigger((prev) => prev + 1);
+      showToast(`Batch printed ${selectedBills.length} bills successfully!`);
+    }, 300);
+  }, []);
+
+  // Handler: Print single bill from history
+  const handlePrintSingleBillFromHistory = useCallback(async (bill) => {
+    setIsHistoryOpen(false);
+    loadExistingBill(bill);
+
+    // Update status to printed
+    if (bill.id) {
+      await updateBillStatusInCloud(bill.id, 'printed');
+    }
+    setHistoryRefreshTrigger((prev) => prev + 1);
+
+    setTimeout(() => {
+      window.print();
+    }, 300);
+  }, [loadExistingBill]);
+
+  // Handler: New Bill with confirmation if active bill has unsaved items
+  const handleNewBillClick = useCallback(() => {
     if (items.length > 0) {
       setConfirmModalConfig({
         isOpen: true,
         title: 'Start New Bill?',
-        message: 'Starting a new bill will clear the active items and generate a new bill number. Are you sure you want to proceed?',
+        message: 'Starting a new bill will clear the active items and generate the next bill number. Any unsaved items will be discarded. Are you sure?',
         confirmText: 'Yes, Start New Bill',
         cancelText: 'Keep Current Bill',
         confirmVariant: 'danger',
@@ -82,7 +246,7 @@ export default function App() {
     } else {
       startNewBill();
     }
-  };
+  }, [items.length, startNewBill]);
 
   // Handler for Clear All Items
   const handleClearItemsClick = () => {
@@ -100,42 +264,27 @@ export default function App() {
     });
   };
 
-  // Handler for Print
-  const handlePrint = useCallback(() => {
-    if (items.length === 0) {
-      setError('Cannot print an empty bill. Please add at least one item.');
-      return;
-    }
-    setError('');
-
-    // Trigger browser native print
-    window.print();
-
-    // After printing dialog closes, ask cashier if they want to start a new bill
-    // Using setTimeout so it appears cleanly after print dialog finishes
-    setTimeout(() => {
-      setConfirmModalConfig({
-        isOpen: true,
-        title: 'Bill Printed Successfully',
-        message: 'The receipt was sent to the printer. Would you like to start a fresh new bill for the next customer?',
-        confirmText: 'Start New Bill',
-        cancelText: 'Keep This Bill',
-        confirmVariant: 'success',
-        onConfirm: () => {
-          startNewBill();
-          closeConfirmModal();
-        },
-      });
-    }, 400);
-  }, [items.length, setError, startNewBill]);
-
-  // Keyboard shortcut listener: Ctrl+P / Cmd+P to print, Ctrl+N / Alt+N for new bill
+  // Keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (!isAuthenticated) return;
+
+      // Print: Ctrl+P / Cmd+P
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         handlePrint();
       }
+      // Save: Ctrl+S / Cmd+S
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveBill();
+      }
+      // History: Ctrl+H / Cmd+H
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setIsHistoryOpen((prev) => !prev);
+      }
+      // New Bill: Alt+N or Ctrl+K
       if ((e.altKey && e.key.toLowerCase() === 'n') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         handleNewBillClick();
@@ -144,7 +293,14 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handlePrint]);
+  }, [isAuthenticated, handlePrint, handleSaveBill, handleNewBillClick]);
+
+  // If not logged in, show Login modal gate
+  if (!isAuthenticated) {
+    return <LoginModal />;
+  }
+
+  const isBatchPrintingActive = batchBillsToPrint.length > 0;
 
   return (
     <>
@@ -158,7 +314,7 @@ export default function App() {
         }
       `}</style>
 
-      {/* Screen Interface (Hidden when printing) */}
+      {/* Screen Interface (Hidden during printing) */}
       <div className="no-print min-h-screen bg-slate-100 flex flex-col text-slate-800">
         <Header
           paperWidth={paperWidth}
@@ -166,12 +322,38 @@ export default function App() {
           onNewBill={handleNewBillClick}
           onLoadReference={loadReferenceBill}
           onPrint={handlePrint}
+          onSaveBill={handleSaveBill}
+          onOpenHistory={() => setIsHistoryOpen(true)}
           itemCount={items.length}
+          savedBillsCount={savedBillsCount}
         />
 
-        {/* Global Error Banner if any */}
+        {/* Global Toast Notification */}
+        {toastNotification && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-3 w-full animate-in fade-in slide-in-from-top-2">
+            <div className={`p-3 rounded-xl flex items-center justify-between text-xs shadow-sm border ${
+              toastNotification.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}>
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="font-semibold">{toastNotification.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastNotification(null)}
+                className="text-xs font-bold hover:underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Global Error Banner */}
         {error && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 w-full">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-3 w-full">
             <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -189,7 +371,7 @@ export default function App() {
         )}
 
         {/* Main Dashboard Layout */}
-        <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
+        <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 w-full">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Section (5 cols): Bill Details + Add Items Form */}
             <div className="lg:col-span-5 space-y-6">
@@ -233,7 +415,7 @@ export default function App() {
 
               {/* Grid with Bill Summary and Live Thermal Receipt Preview */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-                {/* Summary Card (7 cols on md) */}
+                {/* Summary Card (6 cols on md) */}
                 <div className="md:col-span-6 space-y-4">
                   <BillSummary
                     totalQty={totalQty}
@@ -241,19 +423,33 @@ export default function App() {
                     grandTotal={grandTotal}
                     itemCount={items.length}
                     onPrint={handlePrint}
+                    onSave={handleSaveBill}
                     onOpenPreview={() => setIsPreviewOpen(true)}
                     onNewBill={handleNewBillClick}
+                    isSaving={isSaving}
                   />
 
-                  {/* Hotkeys card */}
+                  {/* Cashier Shortcuts Card */}
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-500 space-y-1">
                     <div className="font-semibold text-slate-700 uppercase tracking-wider text-[10px] mb-1">
                       Cashier Shortcuts
                     </div>
                     <div className="flex justify-between">
+                      <span>Save (Print Later):</span>
+                      <kbd className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-700">
+                        Ctrl + S
+                      </kbd>
+                    </div>
+                    <div className="flex justify-between">
                       <span>Print Receipt:</span>
                       <kbd className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-700">
                         Ctrl + P
+                      </kbd>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Bills History:</span>
+                      <kbd className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-700">
+                        Ctrl + H
                       </kbd>
                     </div>
                     <div className="flex justify-between">
@@ -302,12 +498,14 @@ export default function App() {
         <footer className="bg-white border-t border-slate-200 py-3 text-center text-xs text-slate-500">
           <div className="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="font-semibold text-slate-700">Pretty Bakes & Cafe</span> — Pure Client-side Billing
+              <span className="font-semibold text-slate-700">Pretty Bakes & Cafe</span> — Cloud Connected Billing
             </div>
             <div className="flex items-center gap-3">
+              <span>PostgreSQL Cloud DB</span>
+              <span>•</span>
               <span>80mm & 58mm Thermal Support</span>
               <span>•</span>
-              <span>Fast Native Printing</span>
+              <span>Save & Batch Print</span>
             </div>
           </div>
         </footer>
@@ -323,6 +521,20 @@ export default function App() {
         onPrint={handlePrint}
       />
 
+      {/* Bills History & Archive Modal */}
+      <BillsHistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        onLoadBill={(bill) => {
+          loadExistingBill(bill);
+          setIsHistoryOpen(false);
+          showToast(`Loaded Bill #${bill.bill_no || bill.billNo} into cashier form.`);
+        }}
+        onPrintSingleBill={handlePrintSingleBillFromHistory}
+        onBatchPrint={handleBatchPrint}
+        refreshTrigger={historyRefreshTrigger}
+      />
+
       {/* Confirmation Modal */}
       <ConfirmModal
         isOpen={confirmModalConfig.isOpen}
@@ -335,14 +547,24 @@ export default function App() {
         onCancel={closeConfirmModal}
       />
 
-      {/* Dedicated Print Only Container (Visible strictly during window.print()) */}
-      <div className="print-only">
-        <Receipt
-          billData={billData}
+      {/* Dedicated Print Only Container (Single Print) */}
+      {!isBatchPrintingActive && (
+        <div className="print-only">
+          <Receipt
+            billData={billData}
+            paperWidth={paperWidth}
+            isPrintOnly={true}
+          />
+        </div>
+      )}
+
+      {/* Dedicated Batch Print Only Container (Multiple Consecutive Thermal Bills) */}
+      {isBatchPrintingActive && (
+        <BatchReceiptPrint
+          bills={batchBillsToPrint}
           paperWidth={paperWidth}
-          isPrintOnly={true}
         />
-      </div>
+      )}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   calculateSubtotal,
   calculateTotalQty,
@@ -8,11 +8,11 @@ import {
   formatDateDDMMYY,
   formatTimeHHMM,
   generateNextBillNo,
-  getInitialBillNo,
 } from '../utils/formatters';
 import { DEFAULT_CASHIER, ORDER_TYPES, SHOP_NAME } from '../utils/constants';
+import { fetchLatestBillNumberFromCloud } from '../lib/supabase';
 
-// Initial sample items matching the exact user uploaded receipt
+// Initial sample items matching reference receipt
 const SAMPLE_RECEIPT_ITEMS = [
   {
     id: 'item-1',
@@ -39,9 +39,10 @@ const SAMPLE_RECEIPT_ITEMS = [
 
 export function useBilling() {
   const [shopName, setShopName] = useState(SHOP_NAME);
+  const [billId, setBillId] = useState(null);
   const [billNo, setBillNo] = useState('14384');
-  const [date, setDate] = useState('20/11/26');
-  const [time, setTime] = useState('20:31');
+  const [date, setDate] = useState(() => formatDateDDMMYY());
+  const [time, setTime] = useState(() => formatTimeHHMM());
   const [customerName, setCustomerName] = useState('');
   const [orderType, setOrderType] = useState(ORDER_TYPES.DINE_IN);
   const [tableNo, setTableNo] = useState('6');
@@ -50,6 +51,22 @@ export function useBilling() {
   const [paperWidth, setPaperWidth] = useState('80mm');
   const [items, setItems] = useState(SAMPLE_RECEIPT_ITEMS);
   const [error, setError] = useState('');
+  const [billStatus, setBillStatus] = useState('saved');
+
+  // Auto-sync next bill number from Supabase on mount
+  useEffect(() => {
+    async function syncBillNo() {
+      try {
+        const latestNum = await fetchLatestBillNumberFromCloud();
+        if (latestNum && latestNum >= 14384) {
+          setBillNo(String(latestNum + 1));
+        }
+      } catch (err) {
+        console.warn('Failed to sync bill number from cloud:', err);
+      }
+    }
+    syncBillNo();
+  }, []);
 
   // Calculations
   const totalQty = useMemo(() => calculateTotalQty(items), [items]);
@@ -157,18 +174,23 @@ export function useBilling() {
 
   // Start a new bill
   const startNewBill = useCallback(() => {
-    setBillNo(generateNextBillNo());
+    const currentNum = parseInt(billNo, 10);
+    const nextNum = !isNaN(currentNum) ? String(currentNum + 1) : generateNextBillNo();
+    setBillId(null);
+    setBillNo(nextNum);
     refreshDateTime();
     setCustomerName('');
     setTableNo('1');
     setPaymentMode('Cash');
     setOrderType(ORDER_TYPES.DINE_IN);
     setItems([]);
+    setBillStatus('saved');
     setError('');
-  }, [refreshDateTime]);
+  }, [billNo, refreshDateTime]);
 
   // Load sample bill (reference receipt)
   const loadReferenceBill = useCallback(() => {
+    setBillId(null);
     setBillNo('14384');
     setDate('20/11/26');
     setTime('20:31');
@@ -178,11 +200,30 @@ export function useBilling() {
     setOrderType(ORDER_TYPES.DINE_IN);
     setCashier('biller');
     setItems(SAMPLE_RECEIPT_ITEMS);
+    setBillStatus('saved');
+    setError('');
+  }, []);
+
+  // Load an existing bill from History
+  const loadExistingBill = useCallback((bill) => {
+    setBillId(bill.id || null);
+    setBillNo(bill.bill_no || bill.billNo || '');
+    setDate(bill.date || formatDateDDMMYY());
+    setTime(bill.time || formatTimeHHMM());
+    setCustomerName(bill.customer_name || bill.customerName || '');
+    setTableNo(bill.table_no || bill.tableNo || '1');
+    setPaymentMode(bill.payment_mode || bill.paymentMode || 'Cash');
+    setOrderType(bill.order_type || bill.orderType || ORDER_TYPES.DINE_IN);
+    setCashier(bill.cashier || DEFAULT_CASHIER);
+    setPaperWidth(bill.paper_width || bill.paperWidth || '80mm');
+    setItems(Array.isArray(bill.items) ? bill.items : []);
+    setBillStatus(bill.status || 'saved');
     setError('');
   }, []);
 
   const billData = useMemo(
     () => ({
+      id: billId,
       shopName,
       billNo,
       date,
@@ -196,8 +237,10 @@ export function useBilling() {
       totalQty,
       subtotal,
       grandTotal,
+      status: billStatus,
     }),
     [
+      billId,
       shopName,
       billNo,
       date,
@@ -211,11 +254,14 @@ export function useBilling() {
       totalQty,
       subtotal,
       grandTotal,
+      billStatus,
     ]
   );
 
   return {
     billData,
+    billId,
+    setBillId,
     shopName,
     setShopName,
     billNo,
@@ -237,11 +283,14 @@ export function useBilling() {
     paperWidth,
     setPaperWidth,
     items,
+    setItems,
     totalQty,
     subtotal,
     grandTotal,
     error,
     setError,
+    billStatus,
+    setBillStatus,
     addItem,
     updateItem,
     changeQuantity,
@@ -249,6 +298,7 @@ export function useBilling() {
     clearItems,
     startNewBill,
     loadReferenceBill,
+    loadExistingBill,
     refreshDateTime,
   };
 }

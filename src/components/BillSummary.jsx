@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, Eye, RotateCcw, AlertTriangle } from 'lucide-react';
+import { Printer, Eye, RotateCcw, AlertTriangle, Save } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
 export default function BillSummary({
@@ -8,8 +8,10 @@ export default function BillSummary({
   grandTotal,
   itemCount,
   onPrint,
+  onSave,
   onOpenPreview,
   onNewBill,
+  isSaving = false,
 }) {
   const hasItems = itemCount > 0;
 
@@ -60,6 +62,22 @@ export default function BillSummary({
 
       {/* Action Buttons */}
       <div className="space-y-2.5">
+        {/* Save Bill (Print Later) Secondary Button */}
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={!hasItems || isSaving}
+          className={`w-full py-2.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+            hasItems
+              ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 active:scale-[0.99]'
+              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+          }`}
+          title={hasItems ? 'Save bill to cloud and print later (Ctrl+S)' : 'Add at least 1 item to save'}
+        >
+          <Save className="w-4 h-4 text-amber-700" />
+          <span>{isSaving ? 'Saving to Cloud...' : 'Save Bill (Print Later)'}</span>
+        </button>
+
         {/* Print Bill Primary Button */}
         <button
           type="button"
@@ -108,7 +126,7 @@ export default function BillSummary({
       {!hasItems && (
         <div className="mt-3 flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-          <span>Add at least one item before printing receipt.</span>
+          <span>Add at least one item before saving or printing receipt.</span>
         </div>
       )}
     </div>
