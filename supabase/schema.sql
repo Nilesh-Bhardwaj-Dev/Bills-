@@ -1,5 +1,5 @@
 -- ==============================================================================
--- Pretty Bakes & Cafe - Supabase Bills Database Schema
+-- Pretty Bakes & Cafe - Supabase Bills Database Schema & Permissions
 -- Run this script in your Supabase Dashboard: SQL Editor -> New Query -> Run
 -- ==============================================================================
 
@@ -30,15 +30,28 @@ CREATE INDEX IF NOT EXISTS idx_bills_created_at ON public.bills(created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_bills_status ON public.bills(status);
 CREATE INDEX IF NOT EXISTS idx_bills_customer ON public.bills(customer_name);
 
--- 3. Enable Row Level Security (RLS)
+-- 3. GRANT Table and Schema privileges to anon, authenticated, and service_role
+-- (CRITICAL: Fixes PostgreSQL 42501 "permission denied for table bills")
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.bills TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- 4. Enable Row Level Security (RLS) and add policy
 ALTER TABLE public.bills ENABLE ROW LEVEL SECURITY;
 
--- 4. Create Policy allowing full read/write operations with the anon public key
 DROP POLICY IF EXISTS "Allow anon all operations" ON public.bills;
 CREATE POLICY "Allow anon all operations" ON public.bills
   FOR ALL
   USING (true)
   WITH CHECK (true);
 
--- 5. Enable real-time updates for live syncing across multiple devices/cashiers
-ALTER PUBLICATION supabase_realtime ADD TABLE public.bills;
+-- 5. Enable real-time updates for live syncing across multiple devices
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'bills'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.bills;
+  END IF;
+END $$;

@@ -133,6 +133,7 @@ export async function saveBillToCloud(billData, status = 'saved') {
  */
 export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', limit = 100 } = {}) {
   let cloudBills = null;
+  let cloudError = null;
 
   if (supabase) {
     try {
@@ -157,15 +158,19 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', li
         // Merge cloud bills into local cache
         saveLocalBills(data);
       } else if (error) {
+        cloudError = error.message;
         console.warn('Supabase fetchBills error (using local cache):', error.message);
       }
     } catch (err) {
+      cloudError = err.message;
       console.warn('Network error fetching from Supabase (using local cache):', err);
     }
   }
 
   // If cloud bills succeeded, return them
   if (cloudBills !== null) {
+    cloudBills.isCloudSynced = true;
+    cloudBills.cloudError = null;
     return cloudBills;
   }
 
@@ -182,6 +187,8 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', li
         (b.customer_name && b.customer_name.toLowerCase().includes(q))
     );
   }
+  local.isCloudSynced = false;
+  local.cloudError = cloudError;
   return local;
 }
 

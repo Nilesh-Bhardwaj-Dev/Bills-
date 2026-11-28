@@ -16,6 +16,7 @@ import {
   Clock,
   CheckCircle2,
   Layers,
+  AlertCircle,
   Receipt as ReceiptIcon,
 } from 'lucide-react';
 
@@ -29,6 +30,8 @@ export default function BillsHistoryModal({
 }) {
   const [bills, setBills] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isCloudSynced, setIsCloudSynced] = useState(true);
+  const [cloudError, setCloudError] = useState(null);
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'saved' | 'printed'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -43,6 +46,8 @@ export default function BillsHistoryModal({
         searchQuery: searchQuery,
       });
       setBills(data || []);
+      setIsCloudSynced(data?.isCloudSynced ?? true);
+      setCloudError(data?.cloudError ?? null);
     } catch (err) {
       console.error('Failed to load bills:', err);
     } finally {
@@ -113,12 +118,21 @@ export default function BillsHistoryModal({
             <div>
               <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <span>All Previous Bills</span>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  Cloud Synced
-                </span>
+                {isCloudSynced ? (
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    Cloud Synced
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3 text-amber-600" />
+                    <span>Local Offline Cache</span>
+                  </span>
+                )}
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Access, search, reprint, or batch print queued bills anytime
+                {isCloudSynced
+                  ? 'Access, search, reprint, or batch print queued bills anytime'
+                  : 'Showing bills from offline browser storage. Cloud database returned a permission error.'}
               </p>
             </div>
           </div>
@@ -142,6 +156,25 @@ export default function BillsHistoryModal({
             </button>
           </div>
         </div>
+
+        {/* Offline / Cloud Error Alert Banner */}
+        {!isCloudSynced && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-xs text-amber-900 flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="flex-1 space-y-1">
+              <div>
+                <span className="font-bold">Cloud Permission Error: </span>
+                <span>
+                  Supabase returned error: <em>"{cloudError || 'permission denied for table bills'}"</em>.
+                  Your bills are safely stored in your browser's local cache.
+                </span>
+              </div>
+              <div className="text-[11px] text-amber-800 font-mono bg-amber-100/70 p-1.5 rounded border border-amber-300">
+                Fix: Run <strong>GRANT ALL ON TABLE public.bills TO anon, authenticated, service_role;</strong> in Supabase SQL Editor.
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Filter Tabs & Search Bar */}
         <div className="px-6 py-3 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3">
