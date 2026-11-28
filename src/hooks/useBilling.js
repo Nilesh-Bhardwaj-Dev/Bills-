@@ -1,0 +1,254 @@
+import { useState, useMemo, useCallback } from 'react';
+import {
+  calculateSubtotal,
+  calculateTotalQty,
+  calculateGrandTotal,
+} from '../utils/calculations';
+import {
+  formatDateDDMMYY,
+  formatTimeHHMM,
+  generateNextBillNo,
+  getInitialBillNo,
+} from '../utils/formatters';
+import { DEFAULT_CASHIER, ORDER_TYPES, SHOP_NAME } from '../utils/constants';
+
+// Initial sample items matching the exact user uploaded receipt
+const SAMPLE_RECEIPT_ITEMS = [
+  {
+    id: 'item-1',
+    name: 'Ghar Ka Swaad Thali',
+    quantity: 1,
+    price: 160.00,
+    note: '',
+  },
+  {
+    id: 'item-2',
+    name: 'Paneer Paratha',
+    quantity: 2,
+    price: 120.00,
+    note: '',
+  },
+  {
+    id: 'item-3',
+    name: 'Bottled Water',
+    quantity: 2,
+    price: 10.00,
+    note: '@10',
+  },
+];
+
+export function useBilling() {
+  const [shopName, setShopName] = useState(SHOP_NAME);
+  const [billNo, setBillNo] = useState('14384');
+  const [date, setDate] = useState('20/11/26');
+  const [time, setTime] = useState('20:31');
+  const [customerName, setCustomerName] = useState('');
+  const [orderType, setOrderType] = useState(ORDER_TYPES.DINE_IN);
+  const [tableNo, setTableNo] = useState('6');
+  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [cashier, setCashier] = useState(DEFAULT_CASHIER);
+  const [paperWidth, setPaperWidth] = useState('80mm');
+  const [items, setItems] = useState(SAMPLE_RECEIPT_ITEMS);
+  const [error, setError] = useState('');
+
+  // Calculations
+  const totalQty = useMemo(() => calculateTotalQty(items), [items]);
+  const subtotal = useMemo(() => calculateSubtotal(items), [items]);
+  const grandTotal = useMemo(() => calculateGrandTotal(items), [items]);
+
+  // Refresh current date/time
+  const refreshDateTime = useCallback(() => {
+    const now = new Date();
+    setDate(formatDateDDMMYY(now));
+    setTime(formatTimeHHMM(now));
+  }, []);
+
+  // Add Item
+  const addItem = useCallback((itemData) => {
+    setError('');
+
+    const name = itemData.name?.trim();
+    const qty = Number(itemData.quantity);
+    const price = Number(itemData.price);
+    const note = itemData.note?.trim() || '';
+
+    // Validations
+    if (!name) {
+      setError('Item name cannot be empty.');
+      return false;
+    }
+    if (isNaN(qty) || qty <= 0) {
+      setError('Quantity must be greater than 0.');
+      return false;
+    }
+    if (isNaN(price) || price < 0) {
+      setError('Price cannot be negative.');
+      return false;
+    }
+
+    // Check if item with exact same name and price exists, increment qty
+    const existingIndex = items.findIndex(
+      (it) => it.name.toLowerCase() === name.toLowerCase() && it.price === price && it.note === note
+    );
+
+    if (existingIndex !== -1) {
+      setItems((prev) => {
+        const next = [...prev];
+        next[existingIndex] = {
+          ...next[existingIndex],
+          quantity: next[existingIndex].quantity + qty,
+        };
+        return next;
+      });
+    } else {
+      const newItem = {
+        id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        name,
+        quantity: qty,
+        price,
+        note,
+      };
+      setItems((prev) => [...prev, newItem]);
+    }
+
+    return true;
+  }, [items]);
+
+  // Update item
+  const updateItem = useCallback((id, updates) => {
+    setError('');
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id === id) {
+          const updated = { ...it, ...updates };
+          if (updated.quantity <= 0) updated.quantity = 1;
+          if (updated.price < 0) updated.price = 0;
+          return updated;
+        }
+        return it;
+      })
+    );
+  }, []);
+
+  // Update quantity with stepper (+1 or -1)
+  const changeQuantity = useCallback((id, delta) => {
+    setItems((prev) =>
+      prev
+        .map((it) => {
+          if (it.id === id) {
+            const newQty = it.quantity + delta;
+            return newQty > 0 ? { ...it, quantity: newQty } : null;
+          }
+          return it;
+        })
+        .filter(Boolean)
+    );
+  }, []);
+
+  // Remove item
+  const removeItem = useCallback((id) => {
+    setItems((prev) => prev.filter((it) => it.id !== id));
+  }, []);
+
+  // Clear all items
+  const clearItems = useCallback(() => {
+    setItems([]);
+  }, []);
+
+  // Start a new bill
+  const startNewBill = useCallback(() => {
+    setBillNo(generateNextBillNo());
+    refreshDateTime();
+    setCustomerName('');
+    setTableNo('1');
+    setPaymentMode('Cash');
+    setOrderType(ORDER_TYPES.DINE_IN);
+    setItems([]);
+    setError('');
+  }, [refreshDateTime]);
+
+  // Load sample bill (reference receipt)
+  const loadReferenceBill = useCallback(() => {
+    setBillNo('14384');
+    setDate('20/11/26');
+    setTime('20:31');
+    setCustomerName('');
+    setTableNo('6');
+    setPaymentMode('Cash');
+    setOrderType(ORDER_TYPES.DINE_IN);
+    setCashier('biller');
+    setItems(SAMPLE_RECEIPT_ITEMS);
+    setError('');
+  }, []);
+
+  const billData = useMemo(
+    () => ({
+      shopName,
+      billNo,
+      date,
+      time,
+      customerName,
+      cashier,
+      orderType,
+      tableNo,
+      paymentMode,
+      items,
+      totalQty,
+      subtotal,
+      grandTotal,
+    }),
+    [
+      shopName,
+      billNo,
+      date,
+      time,
+      customerName,
+      cashier,
+      orderType,
+      tableNo,
+      paymentMode,
+      items,
+      totalQty,
+      subtotal,
+      grandTotal,
+    ]
+  );
+
+  return {
+    billData,
+    shopName,
+    setShopName,
+    billNo,
+    setBillNo,
+    date,
+    setDate,
+    time,
+    setTime,
+    customerName,
+    setCustomerName,
+    orderType,
+    setOrderType,
+    tableNo,
+    setTableNo,
+    paymentMode,
+    setPaymentMode,
+    cashier,
+    setCashier,
+    paperWidth,
+    setPaperWidth,
+    items,
+    totalQty,
+    subtotal,
+    grandTotal,
+    error,
+    setError,
+    addItem,
+    updateItem,
+    changeQuantity,
+    removeItem,
+    clearItems,
+    startNewBill,
+    loadReferenceBill,
+    refreshDateTime,
+  };
+}
