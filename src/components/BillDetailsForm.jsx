@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Utensils,
   ShoppingBag,
@@ -11,7 +11,35 @@ import {
   Hash,
   RotateCw,
 } from 'lucide-react';
-import { ORDER_TYPES, PAYMENT_MODES } from '../utils/constants';
+import { DEFAULT_CASHIER, ORDER_TYPES, PAYMENT_MODES } from '../utils/constants';
+
+// Convert DD/MM/YY (or DD/MM/YYYY) to YYYY-MM-DD
+function toIsoDate(dStr) {
+  if (!dStr) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return dStr;
+  const parts = dStr.split('/');
+  if (parts.length === 3) {
+    const day = parts[0].padStart(2, '0');
+    const month = parts[1].padStart(2, '0');
+    let year = parts[2];
+    if (year.length === 2) {
+      year = Number(year) > 50 ? `19${year}` : `20${year}`;
+    }
+    return `${year}-${month}-${day}`;
+  }
+  return '';
+}
+
+// Convert YYYY-MM-DD to DD/MM/YY
+function fromIsoToDDMMYY(isoStr) {
+  if (!isoStr) return '';
+  const parts = isoStr.split('-');
+  if (parts.length === 3) {
+    const [year, month, day] = parts;
+    return `${day.padStart(2, '0')}/${month.padStart(2, '0')}/${year.slice(-2)}`;
+  }
+  return '';
+}
 
 export default function BillDetailsForm({
   billNo,
@@ -28,11 +56,33 @@ export default function BillDetailsForm({
   setTableNo,
   paymentMode,
   setPaymentMode,
-  cashier,
+  cashier = DEFAULT_CASHIER,
   setCashier,
   onRefreshDateTime,
 }) {
   const quickTables = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14'];
+  const datePickerRef = useRef(null);
+
+  const handleOpenCalendar = () => {
+    try {
+      if (datePickerRef.current) {
+        if (typeof datePickerRef.current.showPicker === 'function') {
+          datePickerRef.current.showPicker();
+        } else {
+          datePickerRef.current.focus();
+        }
+      }
+    } catch (err) {
+      console.warn('Could not open date picker:', err);
+    }
+  };
+
+  const handleNativeDateChange = (e) => {
+    const isoVal = e.target.value;
+    if (isoVal) {
+      setDate(fromIsoToDDMMYY(isoVal));
+    }
+  };
 
   return (
     <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-4 sm:p-5">
@@ -74,18 +124,54 @@ export default function BillDetailsForm({
 
           {/* Date */}
           <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Date (DD/MM/YY)
-            </label>
-            <div className="relative">
+            <div className="flex items-center justify-between mb-1">
+              <label className="font-medium text-slate-700">
+                Date (DD/MM/YY)
+              </label>
+              <button
+                type="button"
+                onClick={handleOpenCalendar}
+                className="text-[10px] text-amber-600 hover:text-amber-700 font-semibold cursor-pointer"
+              >
+                Calendar ▾
+              </button>
+            </div>
+            <div className="relative group">
+              {/* Hidden native date input for browser calendar picker */}
+              <input
+                ref={datePickerRef}
+                type="date"
+                value={toIsoDate(date)}
+                onChange={handleNativeDateChange}
+                tabIndex={-1}
+                aria-hidden="true"
+                className="absolute inset-0 opacity-0 pointer-events-none w-full h-full"
+              />
               <input
                 type="text"
                 value={date}
+                onClick={handleOpenCalendar}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full pl-7 pr-2 py-2 sm:py-1.5 border border-slate-200 rounded-lg text-slate-900 font-mono text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all min-h-[38px] sm:min-h-0"
-                placeholder="20/11/26"
+                className="w-full pl-7 pr-8 py-2 sm:py-1.5 border border-slate-200 rounded-lg text-slate-900 font-mono text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all min-h-[38px] sm:min-h-0 cursor-pointer hover:border-amber-400"
+                placeholder="DD/MM/YY"
+                title="Click to select date from calendar"
               />
-              <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+              <button
+                type="button"
+                onClick={handleOpenCalendar}
+                className="w-7 h-full absolute left-0 top-0 flex items-center justify-center text-slate-400 hover:text-amber-600 cursor-pointer transition-colors"
+                title="Click to open calendar"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenCalendar}
+                className="w-7 h-full absolute right-0 top-0 flex items-center justify-center text-amber-600 hover:text-amber-700 cursor-pointer transition-colors"
+                title="Click to select date from calendar"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
 
@@ -114,10 +200,10 @@ export default function BillDetailsForm({
             <div className="relative">
               <input
                 type="text"
-                value={cashier}
+                value={cashier || DEFAULT_CASHIER}
                 onChange={(e) => setCashier(e.target.value)}
                 className="w-full pl-7 pr-2 py-2 sm:py-1.5 border border-slate-200 rounded-lg text-slate-900 font-semibold text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all min-h-[38px] sm:min-h-0"
-                placeholder="admin"
+                placeholder="biller"
               />
               <User className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
             </div>
@@ -179,13 +265,13 @@ export default function BillDetailsForm({
           <div className="bg-amber-50/50 border border-amber-200/60 rounded-xl p-3">
             <div className="flex items-center justify-between mb-2">
               <label className="font-semibold text-slate-800">
-                Table Number <span className="text-amber-600 font-bold">*{tableNo}</span>
+                Table Number {tableNo ? <span className="text-amber-600 font-bold">*{tableNo}</span> : <span className="text-slate-400 font-normal text-xs">(None selected)</span>}
               </label>
               <input
                 type="text"
                 value={tableNo}
                 onChange={(e) => setTableNo(e.target.value)}
-                placeholder="6"
+                placeholder="e.g. 1"
                 className="w-16 px-2 py-1 text-center font-bold text-xs bg-white border border-amber-300 rounded-md text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
@@ -195,7 +281,7 @@ export default function BillDetailsForm({
                 <button
                   key={t}
                   type="button"
-                  onClick={() => setTableNo(t)}
+                  onClick={() => setTableNo(tableNo === t ? '' : t)}
                   className={`w-8 h-8 sm:w-7 sm:h-7 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 ${
                     tableNo === t
                       ? 'bg-amber-600 text-white font-bold shadow-xs'

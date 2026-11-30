@@ -59,6 +59,20 @@ export default function ItemEntryForm({ onAddItem, error, setError }) {
     setError('');
   };
 
+  const handleNameChange = (val) => {
+    setName(val);
+    if (error) setError('');
+    const matched = POPULAR_ITEMS.find(
+      (item) => item.name.toLowerCase() === val.trim().toLowerCase()
+    );
+    if (matched) {
+      setPrice(matched.price);
+      if (matched.note && !note) {
+        setNote(matched.note);
+      }
+    }
+  };
+
   const changeQuantity = (delta) => {
     setQuantity((prev) => Math.max(1, Number(prev || 1) + delta));
   };
@@ -118,14 +132,19 @@ export default function ItemEntryForm({ onAddItem, error, setError }) {
           <input
             ref={nameInputRef}
             type="text"
+            list="popular-menu-items"
             value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (error) setError('');
-            }}
-            placeholder="e.g. Masala Dosa, Cold Coffee, Paneer Tikka..."
+            onChange={(e) => handleNameChange(e.target.value)}
+            placeholder="e.g. Mix Veg Paratha, Pav Bhaji, Samosa, Cold Coffee..."
             className="w-full px-3 py-2 text-base sm:text-xs border border-slate-200 rounded-xl text-slate-900 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all min-h-[40px] sm:min-h-0 font-medium"
           />
+          <datalist id="popular-menu-items">
+            {POPULAR_ITEMS.map((item) => (
+              <option key={item.name} value={item.name}>
+                ₹{item.price}
+              </option>
+            ))}
+          </datalist>
         </div>
 
         {/* Qty, Price & Note row */}

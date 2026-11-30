@@ -13,6 +13,7 @@ import LoginModal from './components/LoginModal';
 import UserManagementModal from './components/UserManagementModal';
 import { useAuth } from './context/AuthContext';
 import { useBilling } from './hooks/useBilling';
+import { DEFAULT_CASHIER } from './utils/constants';
 import {
   saveBillToCloud,
   updateBillStatusInCloud,
@@ -22,8 +23,7 @@ import { Eye, AlertCircle, CheckCircle2, Save, Printer, ShoppingCart, FileText }
 import { formatCurrency } from './utils/formatters';
 
 export default function App() {
-  const { isAuthenticated, currentUser } = useAuth();
-  const currentUsername = currentUser?.username || 'admin';
+  const { isAuthenticated } = useAuth();
 
   const {
     billData,
@@ -61,7 +61,7 @@ export default function App() {
     loadReferenceBill,
     loadExistingBill,
     refreshDateTime,
-  } = useBilling(currentUsername);
+  } = useBilling(DEFAULT_CASHIER);
 
   // Modals state
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);

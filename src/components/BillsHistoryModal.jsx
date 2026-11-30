@@ -91,7 +91,7 @@ export default function BillsHistoryModal({
       });
     }
     bills.forEach((b) => {
-      const c = (b.cashier || 'admin').toLowerCase();
+      const c = (b.cashier || 'biller').toLowerCase();
       if (!map.has(c)) {
         map.set(c, {
           username: c,
@@ -112,7 +112,7 @@ export default function BillsHistoryModal({
     });
 
     bills.forEach((b) => {
-      const c = (b.cashier || 'admin').toLowerCase();
+      const c = (b.cashier || 'biller').toLowerCase();
       if (!stats[c]) {
         stats[c] = { count: 0, total: 0 };
       }
@@ -472,7 +472,7 @@ export default function BillsHistoryModal({
                 {filteredBills.map((bill) => {
                   const isSelected = selectedIds.includes(bill.id);
                   const isSaved = bill.status === 'saved';
-                  const billCashier = bill.cashier || 'admin';
+                  const billCashier = bill.cashier || 'biller';
                   const itemCount = bill.items ? bill.items.length : 0;
                   const itemsPreview = bill.items
                     ? bill.items.map((it) => `${it.name} (x${it.quantity})`).join(', ')
@@ -632,7 +632,7 @@ export default function BillsHistoryModal({
                         const itemsPreview = bill.items
                           ? bill.items.map((it) => `${it.name} (x${it.quantity})`).join(', ')
                           : '';
-                        const billCashier = bill.cashier || 'admin';
+                        const billCashier = bill.cashier || 'biller';
 
                         return (
                           <tr

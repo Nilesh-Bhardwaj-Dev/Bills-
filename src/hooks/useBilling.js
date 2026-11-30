@@ -37,7 +37,7 @@ const SAMPLE_RECEIPT_ITEMS = [
   },
 ];
 
-export function useBilling(initialCashier = 'admin') {
+export function useBilling(initialCashier = DEFAULT_CASHIER) {
   const [shopName, setShopName] = useState(SHOP_NAME);
   const [billId, setBillId] = useState(null);
   const [billNo, setBillNo] = useState('14384');
@@ -45,20 +45,13 @@ export function useBilling(initialCashier = 'admin') {
   const [time, setTime] = useState(() => formatTimeHHMM());
   const [customerName, setCustomerName] = useState('');
   const [orderType, setOrderType] = useState(ORDER_TYPES.DINE_IN);
-  const [tableNo, setTableNo] = useState('6');
+  const [tableNo, setTableNo] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [cashier, setCashier] = useState(initialCashier || DEFAULT_CASHIER);
   const [paperWidth, setPaperWidth] = useState('80mm');
-  const [items, setItems] = useState(SAMPLE_RECEIPT_ITEMS);
+  const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   const [billStatus, setBillStatus] = useState('saved');
-
-  // Sync cashier when logged in user changes
-  useEffect(() => {
-    if (initialCashier) {
-      setCashier(initialCashier);
-    }
-  }, [initialCashier]);
 
   // Auto-sync next bill number from Supabase on mount
   useEffect(() => {
@@ -187,14 +180,14 @@ export function useBilling(initialCashier = 'admin') {
     setBillNo(nextNum);
     refreshDateTime();
     setCustomerName('');
-    setTableNo('1');
+    setTableNo('');
     setPaymentMode('Cash');
     setOrderType(ORDER_TYPES.DINE_IN);
-    setCashier(initialCashier || 'admin');
+    setCashier(DEFAULT_CASHIER);
     setItems([]);
     setBillStatus('saved');
     setError('');
-  }, [billNo, refreshDateTime, initialCashier]);
+  }, [billNo, refreshDateTime]);
 
   // Load sample bill (reference receipt)
   const loadReferenceBill = useCallback(() => {
@@ -206,11 +199,11 @@ export function useBilling(initialCashier = 'admin') {
     setTableNo('6');
     setPaymentMode('Cash');
     setOrderType(ORDER_TYPES.DINE_IN);
-    setCashier(initialCashier || 'admin');
+    setCashier(DEFAULT_CASHIER);
     setItems(SAMPLE_RECEIPT_ITEMS);
     setBillStatus('saved');
     setError('');
-  }, [initialCashier]);
+  }, []);
 
   // Load an existing bill from History
   const loadExistingBill = useCallback((bill) => {
@@ -219,15 +212,15 @@ export function useBilling(initialCashier = 'admin') {
     setDate(bill.date || formatDateDDMMYY());
     setTime(bill.time || formatTimeHHMM());
     setCustomerName(bill.customer_name || bill.customerName || '');
-    setTableNo(bill.table_no || bill.tableNo || '1');
+    setTableNo(bill.table_no || bill.tableNo || '');
     setPaymentMode(bill.payment_mode || bill.paymentMode || 'Cash');
     setOrderType(bill.order_type || bill.orderType || ORDER_TYPES.DINE_IN);
-    setCashier(bill.cashier || initialCashier || DEFAULT_CASHIER);
+    setCashier(bill.cashier || DEFAULT_CASHIER);
     setPaperWidth(bill.paper_width || bill.paperWidth || '80mm');
     setItems(Array.isArray(bill.items) ? bill.items : []);
     setBillStatus(bill.status || 'saved');
     setError('');
-  }, [initialCashier]);
+  }, []);
 
   const billData = useMemo(
     () => ({
