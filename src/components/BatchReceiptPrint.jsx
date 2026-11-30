@@ -29,9 +29,9 @@ export default function BatchReceiptPrint({ bills, paperWidth = '80mm' }) {
             key={bill.id || `batch-${index}`}
             className="batch-receipt-wrapper"
             style={{
-              pageBreakAfter: 'always',
-              breakAfter: 'page',
-              marginBottom: '20px',
+              pageBreakAfter: index < bills.length - 1 ? 'always' : 'auto',
+              breakAfter: index < bills.length - 1 ? 'page' : 'auto',
+              paddingBottom: '8mm',
             }}
           >
             <Receipt
@@ -39,24 +39,6 @@ export default function BatchReceiptPrint({ bills, paperWidth = '80mm' }) {
               paperWidth={paperWidth}
               isPrintOnly={true}
             />
-
-            {/* Visual perforation divider for thermal roll cutting */}
-            {index < bills.length - 1 && (
-              <div
-                style={{
-                  textAlign: 'center',
-                  padding: '12px 0',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  color: '#666',
-                  borderTop: '1px dashed #444',
-                  borderBottom: '1px dashed #444',
-                  margin: '10px 0',
-                }}
-              >
-                ✂ - - - - CUT HERE (NEXT BILL #{bills[index + 1].bill_no || bills[index + 1].billNo}) - - - - ✂
-              </div>
-            )}
           </div>
         );
       })}

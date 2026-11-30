@@ -49,7 +49,7 @@ export default function PrintPreviewModal({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                80mm (Standard)
+                80mm / 90mm
               </button>
               <button
                 type="button"
@@ -65,7 +65,7 @@ export default function PrintPreviewModal({
             </div>
           </div>
           <span className="text-[11px] text-amber-800 font-mono">
-            {paperWidth === '80mm' ? '~72mm print' : '~48mm print'}
+            {paperWidth === '80mm' ? '64mm print area' : '~48mm print'}
           </span>
         </div>
 
