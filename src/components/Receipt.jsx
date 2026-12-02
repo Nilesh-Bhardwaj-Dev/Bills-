@@ -1,5 +1,5 @@
 import React from 'react';
-import { SHOP_NAME } from '../utils/constants';
+import { DEFAULT_CASHIER, SHOP_NAME } from '../utils/constants';
 
 /**
  * Receipt component matching Pretty Bakes & Cafe thermal receipt exactly:
@@ -22,7 +22,6 @@ export default function Receipt({
     date = '20/11/26',
     time = '20:31',
     customerName = '',
-    cashier = 'biller',
     orderType = 'Dine In',
     tableNo = '6',
     paymentMode = 'Cash',
@@ -95,7 +94,7 @@ export default function Receipt({
         </div>
         <div className="text-left">{time}</div>
         <div className="flex items-baseline">
-          <div className={`${itemColWidth} text-left shrink-0`}>Cashier: {cashier}</div>
+          <div className={`${itemColWidth} text-left shrink-0`}>Cashier: {DEFAULT_CASHIER}</div>
           <div className="flex-1 text-left font-normal">Bill No.: {billNo}</div>
         </div>
       </div>

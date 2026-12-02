@@ -38,6 +38,7 @@ const SAMPLE_RECEIPT_ITEMS = [
 ];
 
 export function useBilling(initialCashier = DEFAULT_CASHIER) {
+  const normalizedInitialCashier = (initialCashier || DEFAULT_CASHIER).trim().toLowerCase();
   const [shopName, setShopName] = useState(SHOP_NAME);
   const [billId, setBillId] = useState(null);
   const [billNo, setBillNo] = useState('14384');
@@ -47,7 +48,7 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
   const [orderType, setOrderType] = useState(ORDER_TYPES.DINE_IN);
   const [tableNo, setTableNo] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
-  const [cashier, setCashier] = useState(initialCashier || DEFAULT_CASHIER);
+  const [cashier, setCashier] = useState(normalizedInitialCashier);
   const [paperWidth, setPaperWidth] = useState('80mm');
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
@@ -183,11 +184,11 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
     setTableNo('');
     setPaymentMode('Cash');
     setOrderType(ORDER_TYPES.DINE_IN);
-    setCashier(DEFAULT_CASHIER);
+    setCashier((initialCashier || DEFAULT_CASHIER).trim().toLowerCase());
     setItems([]);
     setBillStatus('saved');
     setError('');
-  }, [billNo, refreshDateTime]);
+  }, [billNo, refreshDateTime, initialCashier]);
 
   // Load sample bill (reference receipt)
   const loadReferenceBill = useCallback(() => {
@@ -199,11 +200,11 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
     setTableNo('6');
     setPaymentMode('Cash');
     setOrderType(ORDER_TYPES.DINE_IN);
-    setCashier(DEFAULT_CASHIER);
+    setCashier((initialCashier || DEFAULT_CASHIER).trim().toLowerCase());
     setItems(SAMPLE_RECEIPT_ITEMS);
     setBillStatus('saved');
     setError('');
-  }, []);
+  }, [initialCashier]);
 
   // Load an existing bill from History
   const loadExistingBill = useCallback((bill) => {
@@ -215,12 +216,12 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
     setTableNo(bill.table_no || bill.tableNo || '');
     setPaymentMode(bill.payment_mode || bill.paymentMode || 'Cash');
     setOrderType(bill.order_type || bill.orderType || ORDER_TYPES.DINE_IN);
-    setCashier(bill.cashier || DEFAULT_CASHIER);
+    setCashier(bill.cashier || initialCashier || DEFAULT_CASHIER);
     setPaperWidth(bill.paper_width || bill.paperWidth || '80mm');
     setItems(Array.isArray(bill.items) ? bill.items : []);
     setBillStatus(bill.status || 'saved');
     setError('');
-  }, []);
+  }, [initialCashier]);
 
   const billData = useMemo(
     () => ({

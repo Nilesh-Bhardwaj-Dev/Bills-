@@ -45,13 +45,20 @@ export default function BillsHistoryModal({
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
-  // Load all bills from Supabase / cache
+  // Load bills from Supabase / cache (admin sees all, cashiers only fetch their own)
   const loadBills = useCallback(async () => {
+    const myUsername = (currentUser?.username || '').trim().toLowerCase();
+    if (!isAdmin && !myUsername) {
+      setBills([]);
+      return;
+    }
+
     setIsLoading(true);
     try {
       const data = await fetchBillsFromCloud({
         status: 'all',
         searchQuery: '',
+        cashier: isAdmin ? 'all' : myUsername,
         limit: 300,
       });
       setBills(data || []);
@@ -62,14 +69,14 @@ export default function BillsHistoryModal({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isAdmin, currentUser]);
 
   useEffect(() => {
     if (isOpen) {
       loadBills();
       setSelectedIds([]);
       if (!isAdmin && currentUser?.username) {
-        setSelectedUserFilter(currentUser.username.toLowerCase());
+        setSelectedUserFilter(currentUser.username.trim().toLowerCase());
       } else {
         setSelectedUserFilter('all');
       }
@@ -81,9 +88,10 @@ export default function BillsHistoryModal({
     const map = new Map();
     if (Array.isArray(users)) {
       users.forEach((u) => {
-        if (u.username) {
-          map.set(u.username.toLowerCase(), {
-            username: u.username.toLowerCase(),
+        const cleanUsername = (u.username || '').trim().toLowerCase();
+        if (cleanUsername) {
+          map.set(cleanUsername, {
+            username: cleanUsername,
             name: u.name || u.username,
             role: u.role || 'biller',
           });
@@ -91,7 +99,7 @@ export default function BillsHistoryModal({
       });
     }
     bills.forEach((b) => {
-      const c = (b.cashier || 'biller').toLowerCase();
+      const c = (b.cashier || 'biller').trim().toLowerCase();
       if (!map.has(c)) {
         map.set(c, {
           username: c,
@@ -112,7 +120,7 @@ export default function BillsHistoryModal({
     });
 
     bills.forEach((b) => {
-      const c = (b.cashier || 'biller').toLowerCase();
+      const c = (b.cashier || 'biller').trim().toLowerCase();
       if (!stats[c]) {
         stats[c] = { count: 0, total: 0 };
       }
@@ -123,25 +131,22 @@ export default function BillsHistoryModal({
     return stats;
   }, [bills, availableCashiers]);
 
-  // Filter bills
-  const filteredBills = useMemo(() => {
+  // Scope bills by user role/filter + search query (before status tab filtering)
+  const scopedBills = useMemo(() => {
+    const myName = (currentUser?.username || '').trim().toLowerCase();
+    const targetUser = selectedUserFilter.trim().toLowerCase();
+
     return bills.filter((bill) => {
+      const billCashier = (bill.cashier || '').trim().toLowerCase();
+
       // 1. User Filter
       if (!isAdmin) {
-        const myName = (currentUser?.username || '').toLowerCase();
-        const billCashier = (bill.cashier || '').toLowerCase();
-        if (billCashier !== myName) return false;
-      } else if (selectedUserFilter !== 'all') {
-        const billCashier = (bill.cashier || '').toLowerCase();
-        if (billCashier !== selectedUserFilter.toLowerCase()) return false;
+        if (!myName || billCashier !== myName) return false;
+      } else if (targetUser !== 'all') {
+        if (billCashier !== targetUser) return false;
       }
 
-      // 2. Status Tab Filter
-      if (activeTab !== 'all') {
-        if (bill.status !== activeTab) return false;
-      }
-
-      // 3. Search Query
+      // 2. Search Query
       if (searchQuery && searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchNo = String(bill.bill_no || bill.billNo || '').toLowerCase().includes(q);
@@ -152,24 +157,31 @@ export default function BillsHistoryModal({
 
       return true;
     });
-  }, [bills, isAdmin, currentUser, selectedUserFilter, activeTab, searchQuery]);
+  }, [bills, isAdmin, currentUser, selectedUserFilter, searchQuery]);
 
-  // Aggregated totals
+  // Apply status tab filter on top of scoped bills
+  const filteredBills = useMemo(() => {
+    if (activeTab === 'all') return scopedBills;
+    return scopedBills.filter((bill) => bill.status === activeTab);
+  }, [scopedBills, activeTab]);
+
+  // Aggregated totals (tab counts come from scopedBills; footer totals come from filteredBills)
   const currentViewStats = useMemo(() => {
     const totalRevenue = filteredBills.reduce(
       (sum, b) => sum + Number(b.grand_total || b.grandTotal || 0),
       0
     );
-    const saved = filteredBills.filter((b) => b.status === 'saved').length;
-    const printed = filteredBills.filter((b) => b.status === 'printed').length;
+    const tabSaved = scopedBills.filter((b) => b.status === 'saved').length;
+    const tabPrinted = scopedBills.filter((b) => b.status === 'printed').length;
 
     return {
       totalBills: filteredBills.length,
       totalRevenue,
-      saved,
-      printed,
+      tabAll: scopedBills.length,
+      tabSaved,
+      tabPrinted,
     };
-  }, [filteredBills]);
+  }, [scopedBills, filteredBills]);
 
   // Handle Select All
   const handleSelectAll = () => {
@@ -241,7 +253,7 @@ export default function BillsHistoryModal({
               </div>
               <p className="text-[11px] text-slate-500 font-medium truncate hidden sm:block">
                 {isAdmin
-                  ? 'View all bills or filter user-wise (user1, user2, admin), reprint, and batch print.'
+                  ? "View all users' bills or filter by cashier, reprint, and batch print."
                   : `Logged in as ${currentUser?.name || currentUser?.username}.`}
               </p>
             </div>
@@ -380,7 +392,7 @@ export default function BillsHistoryModal({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              All ({currentViewStats.totalBills})
+              All ({currentViewStats.tabAll})
             </button>
             <button
               type="button"
@@ -392,7 +404,7 @@ export default function BillsHistoryModal({
               }`}
             >
               <Clock className="w-3 h-3" />
-              <span>Pending ({currentViewStats.saved})</span>
+              <span>Pending ({currentViewStats.tabSaved})</span>
             </button>
             <button
               type="button"
@@ -404,7 +416,7 @@ export default function BillsHistoryModal({
               }`}
             >
               <CheckCircle2 className="w-3 h-3" />
-              <span>Printed ({currentViewStats.printed})</span>
+              <span>Printed ({currentViewStats.tabPrinted})</span>
             </button>
           </div>
 
@@ -460,9 +472,11 @@ export default function BillsHistoryModal({
               <ReceiptIcon className="w-10 h-10 text-slate-300 mb-2" />
               <h3 className="text-sm font-semibold text-slate-700">No Bills Found</h3>
               <p className="text-xs text-slate-400 mt-1 max-w-sm">
-                {selectedUserFilter !== 'all'
-                  ? `No bills found for cashier "${selectedUserFilter}".`
-                  : 'No bills recorded yet.'}
+                {!isAdmin
+                  ? `No saved or printed bills found for ${currentUser?.name || currentUser?.username}.`
+                  : selectedUserFilter !== 'all'
+                    ? `No bills found for cashier "${selectedUserFilter}".`
+                    : 'No bills recorded yet.'}
               </p>
             </div>
           ) : (
@@ -615,7 +629,7 @@ export default function BillsHistoryModal({
                         </th>
                         <th className="py-3 px-3">Bill #</th>
                         <th className="py-3 px-3">Date & Time</th>
-                        <th className="py-3 px-3">Created By (Cashier)</th>
+                        <th className="py-3 px-3">Created By</th>
                         <th className="py-3 px-3">Customer / Table</th>
                         <th className="py-3 px-3">Items Summary</th>
                         <th className="py-3 px-3">Pay Mode</th>

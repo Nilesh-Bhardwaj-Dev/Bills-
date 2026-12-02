@@ -46,7 +46,7 @@ export async function saveBillToCloud(billData, status = 'saved') {
     order_type: billData.orderType || 'Dine In',
     table_no: billData.tableNo || '1',
     payment_mode: billData.paymentMode || 'Cash',
-    cashier: billData.cashier || 'biller',
+    cashier: String(billData.cashier || 'biller').trim().toLowerCase(),
     paper_width: billData.paperWidth || '80mm',
     items: billData.items || [],
     total_qty: Number(billData.totalQty) || 0,
@@ -128,10 +128,55 @@ export async function saveBillToCloud(billData, status = 'saved') {
   return { success: true, bill: updatedLocalRecord, isLocalOnly: true };
 }
 
+function mergeLocalBillsCache(fetchedBills, { status = 'all', searchQuery = '', cashier = 'all' } = {}) {
+  const normalizedCashier = cashier && cashier !== 'all' ? String(cashier).trim().toLowerCase() : 'all';
+  const hasSearch = Boolean(searchQuery && searchQuery.trim());
+
+  if (status === 'all' && normalizedCashier === 'all' && !hasSearch) {
+    saveLocalBills(fetchedBills);
+    return;
+  }
+
+  const existing = getLocalBills();
+
+  if (status === 'all' && !hasSearch && normalizedCashier !== 'all') {
+    const otherUsersBills = existing.filter(
+      (b) => String(b.cashier || '').trim().toLowerCase() !== normalizedCashier
+    );
+    saveLocalBills([...fetchedBills, ...otherUsersBills]);
+    return;
+  }
+
+  const byKey = new Map();
+  existing.forEach((b) => {
+    const key = b.id || `billno:${b.bill_no}`;
+    byKey.set(key, b);
+  });
+  fetchedBills.forEach((b) => {
+    const key = b.id || `billno:${b.bill_no}`;
+    byKey.set(key, b);
+  });
+  saveLocalBills(Array.from(byKey.values()));
+}
+
+function escapeIlikePattern(value) {
+  return String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 /**
  * Fetch bills with optional status, user/cashier, and search filtering
  */
 export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', cashier = 'all', limit = 200 } = {}) {
+  const hasCashierFilter = cashier !== 'all' && cashier != null;
+  const normalizedCashier = hasCashierFilter ? String(cashier).trim().toLowerCase() : 'all';
+
+  if (hasCashierFilter && !normalizedCashier) {
+    const empty = [];
+    empty.isCloudSynced = true;
+    empty.cloudError = null;
+    return empty;
+  }
+
   let cloudBills = null;
   let cloudError = null;
 
@@ -147,8 +192,8 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', ca
         query = query.eq('status', status);
       }
 
-      if (cashier && cashier !== 'all') {
-        query = query.ilike('cashier', cashier);
+      if (hasCashierFilter) {
+        query = query.ilike('cashier', escapeIlikePattern(normalizedCashier));
       }
 
       if (searchQuery && searchQuery.trim()) {
@@ -159,8 +204,8 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', ca
       const { data, error } = await query;
       if (!error && Array.isArray(data)) {
         cloudBills = data;
-        // Merge cloud bills into local cache
-        saveLocalBills(data);
+        // Merge cloud bills into local cache without overwriting unrelated bills
+        mergeLocalBillsCache(data, { status, searchQuery, cashier: normalizedCashier });
       } else if (error) {
         cloudError = error.message;
         console.warn('Supabase fetchBills error (using local cache):', error.message);
@@ -183,9 +228,8 @@ export async function fetchBillsFromCloud({ status = 'all', searchQuery = '', ca
   if (status && status !== 'all') {
     local = local.filter((b) => b.status === status);
   }
-  if (cashier && cashier !== 'all') {
-    const targetCashier = cashier.toLowerCase().trim();
-    local = local.filter((b) => (b.cashier || '').toLowerCase().trim() === targetCashier);
+  if (hasCashierFilter) {
+    local = local.filter((b) => String(b.cashier || '').trim().toLowerCase() === normalizedCashier);
   }
   if (searchQuery && searchQuery.trim()) {
     const q = searchQuery.toLowerCase().trim();

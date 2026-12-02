@@ -23,7 +23,19 @@ import { Eye, AlertCircle, CheckCircle2, Save, Printer, ShoppingCart, FileText }
 import { formatCurrency } from './utils/formatters';
 
 export default function App() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, currentUser } = useAuth();
+
+  if (!isAuthenticated) {
+    return <LoginModal />;
+  }
+
+  const userKey = (currentUser?.username || DEFAULT_CASHIER).trim().toLowerCase();
+  return <BillingWorkspace key={userKey} />;
+}
+
+function BillingWorkspace() {
+  const { currentUser, isAdmin } = useAuth();
+  const currentUsername = (currentUser?.username || DEFAULT_CASHIER).trim().toLowerCase();
 
   const {
     billData,
@@ -61,7 +73,7 @@ export default function App() {
     loadReferenceBill,
     loadExistingBill,
     refreshDateTime,
-  } = useBilling(DEFAULT_CASHIER);
+  } = useBilling(currentUsername);
 
   // Modals state
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -97,23 +109,24 @@ export default function App() {
     setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
   };
 
-  // Keep count of pending unprinted bills for the badge
+  // Keep count of pending unprinted bills for the badge (scoped for cashiers, global for admins)
   const refreshUnprintedCount = useCallback(async () => {
     try {
-      const data = await fetchBillsFromCloud({ status: 'saved' });
+      const data = await fetchBillsFromCloud({
+        status: 'saved',
+        cashier: isAdmin ? 'all' : currentUsername,
+      });
       if (Array.isArray(data)) {
         setSavedBillsCount(data.length);
       }
     } catch (err) {
       console.warn('Error refreshing unprinted bills count:', err);
     }
-  }, []);
+  }, [isAdmin, currentUsername]);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      refreshUnprintedCount();
-    }
-  }, [isAuthenticated, refreshUnprintedCount, historyRefreshTrigger]);
+    refreshUnprintedCount();
+  }, [refreshUnprintedCount, historyRefreshTrigger]);
 
   // Handler: Save Bill (Print Later)
   const handleSaveBill = useCallback(async () => {
@@ -124,19 +137,24 @@ export default function App() {
     setError('');
     setIsSaving(true);
 
+    const resolvedCashier = isAdmin
+      ? (billData.cashier || currentUsername).trim().toLowerCase()
+      : currentUsername;
+    const billToSave = { ...billData, cashier: resolvedCashier };
+
     try {
-      const res = await saveBillToCloud(billData, 'saved');
+      const res = await saveBillToCloud(billToSave, 'saved');
       if (res && res.bill) {
         if (res.bill.id) {
           setBillId(res.bill.id);
         }
         setHistoryRefreshTrigger((prev) => prev + 1);
-        showToast(`Bill #${billData.billNo} saved to cloud! You can print it later from Bills History.`);
+        showToast(`Bill #${billToSave.billNo} saved to cloud! You can print it later from Bills History.`);
 
         // Ask if cashier wants to start fresh new bill for next customer
         setConfirmModalConfig({
           isOpen: true,
-          title: `Bill #${billData.billNo} Saved`,
+          title: `Bill #${billToSave.billNo} Saved`,
           message: 'This bill has been saved to the cloud archive. Would you like to start a fresh bill for the next customer?',
           confirmText: 'Start Next Bill',
           cancelText: 'Keep Current Bill',
@@ -152,7 +170,7 @@ export default function App() {
     } finally {
       setIsSaving(false);
     }
-  }, [billData, items.length, setError, setBillId, startNewBill]);
+  }, [billData, items.length, isAdmin, currentUsername, setError, setBillId, startNewBill]);
 
   // Handler: Print Bill (Immediately saves to DB with status='printed' and prints receipt)
   const handlePrint = useCallback(async () => {
@@ -162,9 +180,14 @@ export default function App() {
     }
     setError('');
 
+    const resolvedCashier = isAdmin
+      ? (billData.cashier || currentUsername).trim().toLowerCase()
+      : currentUsername;
+    const billToSave = { ...billData, cashier: resolvedCashier };
+
     // Save as printed in Supabase
     try {
-      const res = await saveBillToCloud(billData, 'printed');
+      const res = await saveBillToCloud(billToSave, 'printed');
       if (res && res.bill && res.bill.id) {
         setBillId(res.bill.id);
       }
@@ -191,7 +214,7 @@ export default function App() {
         },
       });
     }, 400);
-  }, [billData, items.length, setError, setBillId, startNewBill]);
+  }, [billData, items.length, isAdmin, currentUsername, setError, setBillId, startNewBill]);
 
   // Handler: Batch Print Selected Bills from History
   const handleBatchPrint = useCallback(async (selectedBills) => {
@@ -272,8 +295,6 @@ export default function App() {
   // Keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (!isAuthenticated) return;
-
       // Print: Ctrl+P / Cmd+P
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
@@ -298,12 +319,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAuthenticated, handlePrint, handleSaveBill, handleNewBillClick]);
-
-  // If not logged in, show Login modal gate
-  if (!isAuthenticated) {
-    return <LoginModal />;
-  }
+  }, [handlePrint, handleSaveBill, handleNewBillClick]);
 
   const isBatchPrintingActive = batchBillsToPrint.length > 0;
 
@@ -437,6 +453,7 @@ export default function App() {
                 setPaymentMode={setPaymentMode}
                 cashier={cashier}
                 setCashier={setCashier}
+                isAdmin={isAdmin}
                 onRefreshDateTime={refreshDateTime}
               />
 
