@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Header from './components/Header';
 import BillDetailsForm from './components/BillDetailsForm';
 import ItemEntryForm from './components/ItemEntryForm';
@@ -9,6 +9,8 @@ import PrintPreviewModal from './components/PrintPreviewModal';
 import ConfirmModal from './components/ConfirmModal';
 import BillsHistoryModal from './components/BillsHistoryModal';
 import BatchReceiptPrint from './components/BatchReceiptPrint';
+import A4SheetLayout from './components/A4SheetLayout';
+import A4BatchPreviewModal from './components/A4BatchPreviewModal';
 import LoginModal from './components/LoginModal';
 import UserManagementModal from './components/UserManagementModal';
 import { useAuth } from './context/AuthContext';
@@ -84,6 +86,8 @@ function BillingWorkspace() {
   const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
   const [savedBillsCount, setSavedBillsCount] = useState(0);
   const [batchBillsToPrint, setBatchBillsToPrint] = useState([]);
+  const [a4BatchPreviewBills, setA4BatchPreviewBills] = useState([]);
+  const [singlePrintCopies, setSinglePrintCopies] = useState(1);
   const [toastNotification, setToastNotification] = useState(null);
 
   const [confirmModalConfig, setConfirmModalConfig] = useState({
@@ -173,12 +177,20 @@ function BillingWorkspace() {
   }, [billData, items.length, isAdmin, currentUsername, setError, setBillId, startNewBill]);
 
   // Handler: Print Bill (Immediately saves to DB with status='printed' and prints receipt)
-  const handlePrint = useCallback(async () => {
+  const handlePrint = useCallback(async (copiesArg = 1) => {
     if (items.length === 0) {
       setError('Cannot print an empty bill. Please add at least one item.');
       return;
     }
     setError('');
+
+    // Guard against SyntheticEvent when wired directly to onClick={handlePrint}
+    const safeCopies =
+      typeof copiesArg === 'number' && Number.isFinite(copiesArg) && copiesArg > 0
+        ? Math.min(18, Math.floor(copiesArg))
+        : 1;
+    const effectiveCopies = paperWidth === 'a4' ? safeCopies : 1;
+    setSinglePrintCopies(effectiveCopies);
 
     const resolvedCashier = isAdmin
       ? (billData.cashier || currentUsername).trim().toLowerCase()
@@ -196,35 +208,63 @@ function BillingWorkspace() {
       console.warn('Could not update print status before printing:', err);
     }
 
-    // Trigger browser native print
-    window.print();
+    const triggerPrintAndPrompt = () => {
+      let cleanedUp = false;
+      const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        window.removeEventListener('afterprint', cleanup);
+        setSinglePrintCopies(1);
+      };
 
-    // After printing dialog closes, ask cashier if they want to start a new bill
-    setTimeout(() => {
-      setConfirmModalConfig({
-        isOpen: true,
-        title: 'Bill Printed & Cloud Archived',
-        message: 'The receipt was sent to the printer and recorded as Printed in your database. Would you like to start a fresh new bill for the next customer?',
-        confirmText: 'Start New Bill',
-        cancelText: 'Keep This Bill',
-        confirmVariant: 'success',
-        onConfirm: () => {
-          startNewBill();
-          closeConfirmModal();
-        },
-      });
-    }, 400);
-  }, [billData, items.length, isAdmin, currentUsername, setError, setBillId, startNewBill]);
+      window.addEventListener('afterprint', cleanup);
+      window.print();
 
-  // Handler: Batch Print Selected Bills from History
-  const handleBatchPrint = useCallback(async (selectedBills) => {
+      // Fallback cleanup + prompt after printing dialog closes
+      setTimeout(() => {
+        cleanup();
+        setConfirmModalConfig({
+          isOpen: true,
+          title: 'Bill Printed & Cloud Archived',
+          message: 'The receipt was sent to the printer and recorded as Printed in your database. Would you like to start a fresh new bill for the next customer?',
+          confirmText: 'Start New Bill',
+          cancelText: 'Keep This Bill',
+          confirmVariant: 'success',
+          onConfirm: () => {
+            startNewBill();
+            closeConfirmModal();
+          },
+        });
+      }, 400);
+    };
+
+    // Give A4 DOM probe a moment to measure & pack when printing A4 copies
+    if (paperWidth === 'a4') {
+      setTimeout(triggerPrintAndPrompt, 220);
+    } else {
+      triggerPrintAndPrompt();
+    }
+  }, [billData, items.length, isAdmin, currentUsername, paperWidth, setError, setBillId, startNewBill]);
+
+  // Execute batch print (used directly for thermal or after A4 preview confirmation)
+  const executeBatchPrint = useCallback(async (selectedBills) => {
     if (!selectedBills || selectedBills.length === 0) return;
 
     setIsHistoryOpen(false);
+    setA4BatchPreviewBills([]);
     setBatchBillsToPrint(selectedBills);
 
-    // Wait a tick for BatchReceiptPrint to mount in the DOM
+    // Wait a tick for BatchReceiptPrint / A4SheetLayout probe to mount & measure in the DOM
     setTimeout(async () => {
+      let cleanedUp = false;
+      const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        window.removeEventListener('afterprint', cleanup);
+        setBatchBillsToPrint([]);
+      };
+
+      window.addEventListener('afterprint', cleanup);
       window.print();
 
       // Mark all batch-printed bills as printed in cloud
@@ -234,11 +274,24 @@ function BillingWorkspace() {
         }
       }
 
-      setBatchBillsToPrint([]);
+      cleanup();
       setHistoryRefreshTrigger((prev) => prev + 1);
       showToast(`Batch printed ${selectedBills.length} bills successfully!`);
-    }, 300);
+    }, 350);
   }, []);
+
+  // Handler: Batch Print Selected Bills from History
+  const handleBatchPrint = useCallback(async (selectedBills) => {
+    if (!selectedBills || selectedBills.length === 0) return;
+
+    if (paperWidth === 'a4') {
+      setIsHistoryOpen(false);
+      setA4BatchPreviewBills(selectedBills);
+      return;
+    }
+
+    await executeBatchPrint(selectedBills);
+  }, [paperWidth, executeBatchPrint]);
 
   // Handler: Print single bill from history
   const handlePrintSingleBillFromHistory = useCallback(async (bill) => {
@@ -323,13 +376,21 @@ function BillingWorkspace() {
 
   const isBatchPrintingActive = batchBillsToPrint.length > 0;
 
+  const singlePrintBills = useMemo(() => {
+    const count = paperWidth === 'a4' ? singlePrintCopies : 1;
+    return Array.from({ length: count }, (_, idx) => ({
+      ...billData,
+      _a4Key: `single-print-${idx}`,
+    }));
+  }, [billData, paperWidth, singlePrintCopies]);
+
   return (
     <>
-      {/* Dynamic @page media style based on selected thermal paper width */}
+      {/* Dynamic @page media style based on selected paper format */}
       <style>{`
         @media print {
           @page {
-            size: ${paperWidth === '58mm' ? '58mm auto' : '80mm auto'};
+            size: ${paperWidth === 'a4' ? 'A4 portrait' : paperWidth === '58mm' ? '58mm auto' : '80mm auto'};
             margin: 0mm !important;
           }
         }
@@ -548,7 +609,9 @@ function BillingWorkspace() {
                   </div>
 
                   <div className="mt-3 text-[10px] text-slate-400 text-center">
-                    Simulating {paperWidth} thermal roll
+                    {paperWidth === 'a4'
+                      ? '80mm bill preview (packs 2 across on A4)'
+                      : `Simulating ${paperWidth} thermal roll`}
                   </div>
                 </div>
               </div>
@@ -598,7 +661,7 @@ function BillingWorkspace() {
             <div className="flex items-center gap-3">
               <span>PostgreSQL Cloud DB</span>
               <span>•</span>
-              <span>80mm & 58mm Thermal Support</span>
+              <span>80mm, 58mm & A4 Multi-Bill Support</span>
               <span>•</span>
               <span>Save & Batch Print</span>
             </div>
@@ -628,6 +691,22 @@ function BillingWorkspace() {
         onPrintSingleBill={handlePrintSingleBillFromHistory}
         onBatchPrint={handleBatchPrint}
         refreshTrigger={historyRefreshTrigger}
+        paperWidth={paperWidth}
+        setPaperWidth={setPaperWidth}
+      />
+
+      {/* A4 Batch Preview Modal */}
+      <A4BatchPreviewModal
+        isOpen={a4BatchPreviewBills.length > 0}
+        bills={a4BatchPreviewBills}
+        paperWidth={paperWidth}
+        setPaperWidth={setPaperWidth}
+        onBackToHistory={() => {
+          setA4BatchPreviewBills([]);
+          setIsHistoryOpen(true);
+        }}
+        onClose={() => setA4BatchPreviewBills([])}
+        onConfirmPrint={() => executeBatchPrint(a4BatchPreviewBills)}
       />
 
       {/* User Management Modal (Admin) */}
@@ -650,13 +729,20 @@ function BillingWorkspace() {
 
       {/* Dedicated Print Only Container (Single Print) */}
       {!isBatchPrintingActive && (
-        <div className="print-only">
-          <Receipt
-            billData={billData}
-            paperWidth={paperWidth}
-            isPrintOnly={true}
+        paperWidth === 'a4' ? (
+          <A4SheetLayout
+            bills={singlePrintBills}
+            mode="print"
           />
-        </div>
+        ) : (
+          <div className="print-only">
+            <Receipt
+              billData={billData}
+              paperWidth={paperWidth}
+              isPrintOnly={true}
+            />
+          </div>
+        )
       )}
 
       {/* Dedicated Batch Print Only Container (Multiple Consecutive Thermal Bills) */}

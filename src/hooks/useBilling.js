@@ -10,6 +10,11 @@ import {
   generateNextBillNo,
 } from '../utils/formatters';
 import { DEFAULT_CASHIER, ORDER_TYPES, SHOP_NAME } from '../utils/constants';
+import {
+  PAPER_MODES,
+  PAPER_WIDTH_STORAGE_KEY,
+  VALID_PAPER_MODES,
+} from '../utils/a4Layout';
 import { fetchLatestBillNumberFromCloud } from '../lib/supabase';
 
 // Initial sample items matching reference receipt
@@ -49,7 +54,29 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
   const [tableNo, setTableNo] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [cashier, setCashier] = useState(normalizedInitialCashier);
-  const [paperWidth, setPaperWidth] = useState('80mm');
+  const [paperWidth, setPaperWidthState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(PAPER_WIDTH_STORAGE_KEY);
+      if (saved && VALID_PAPER_MODES.includes(saved)) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return PAPER_MODES.THERMAL_80;
+  });
+
+  const setPaperWidth = useCallback((nextWidth) => {
+    const normalized = VALID_PAPER_MODES.includes(nextWidth)
+      ? nextWidth
+      : PAPER_MODES.THERMAL_80;
+    setPaperWidthState(normalized);
+    try {
+      localStorage.setItem(PAPER_WIDTH_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   const [billStatus, setBillStatus] = useState('saved');
@@ -217,7 +244,6 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
     setPaymentMode(bill.payment_mode || bill.paymentMode || 'Cash');
     setOrderType(bill.order_type || bill.orderType || ORDER_TYPES.DINE_IN);
     setCashier(bill.cashier || initialCashier || DEFAULT_CASHIER);
-    setPaperWidth(bill.paper_width || bill.paperWidth || '80mm');
     setItems(Array.isArray(bill.items) ? bill.items : []);
     setBillStatus(bill.status || 'saved');
     setError('');
@@ -235,6 +261,7 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
       orderType,
       tableNo,
       paymentMode,
+      paperWidth,
       items,
       totalQty,
       subtotal,
@@ -252,6 +279,7 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
       orderType,
       tableNo,
       paymentMode,
+      paperWidth,
       items,
       totalQty,
       subtotal,

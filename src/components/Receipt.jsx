@@ -13,7 +13,7 @@ import { DEFAULT_CASHIER, SHOP_NAME } from '../utils/constants';
  */
 export default function Receipt({
   billData,
-  paperWidth = '80mm', // '80mm' | '58mm'
+  paperWidth = '80mm', // '80mm' | '58mm' | 'a4'
   isPrintOnly = false,
 }) {
   const {
@@ -34,7 +34,7 @@ export default function Receipt({
   const is58mm = paperWidth === '58mm';
 
   // Receipt container width styling:
-  // 64mm printable width corresponds to ~242px in 96 DPI CSS
+  // 64mm printable width corresponds to ~242px in 96 DPI CSS (centered inside 80mm box on A4)
   const containerClasses = is58mm
     ? 'w-[205px] text-[11px] leading-[1.2]'
     : 'w-[242px] text-[12px] leading-[1.25]';
@@ -43,8 +43,8 @@ export default function Receipt({
   // itemColWidth calibrated to ~106px so "Ghar Ka Swaad" fits line 1 and "Thali" wraps to line 2
   const itemColWidth = is58mm ? 'w-[85px]' : 'w-[106px]';
   const qtyColWidth = is58mm ? 'w-[24px]' : 'w-[28px]';
-  const priceColWidth = is58mm ? 'w-[44px]' : 'w-[46px]';
-  const amountColWidth = is58mm ? 'w-[48px]' : 'w-[50px]';
+  const priceColWidth = is58mm ? 'w-[44px]' : 'w-[48px]';
+  const amountColWidth = is58mm ? 'w-[48px]' : 'w-[54px]';
 
   return (
     <div
@@ -54,12 +54,13 @@ export default function Receipt({
       style={{
         color: '#000000',
         fontFamily: '"Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif',
-        letterSpacing: '0.65px',
+        letterSpacing: is58mm ? '0.95px' : '1.15px',
+        wordSpacing: is58mm ? '1px' : '1.5px',
         WebkitFontSmoothing: 'antialiased',
       }}
     >
       {/* 1. Shop Name */}
-      <div className="text-center font-bold text-[15.5px] pt-1 pb-0.5">
+      <div className={`text-center font-bold ${is58mm ? 'text-[14.5px]' : 'text-[15.5px]'} pt-1 pb-0.5`}>
         {shopName}
       </div>
 
@@ -85,8 +86,8 @@ export default function Receipt({
       {/* 6. Metadata Section (Dine In & Bill No. starting in same vertical column as Qty.) */}
       <div className="py-0.5 space-y-0.5">
         <div className="flex items-baseline">
-          <div className={`${itemColWidth} text-left shrink-0`}>Date: {date}</div>
-          <div className="flex-1 text-left font-bold text-[13px]">
+          <div className={`${itemColWidth} text-left shrink-0 whitespace-nowrap`}>Date: {date}</div>
+          <div className="flex-1 text-left font-bold text-[13px] whitespace-nowrap">
             {orderType === 'Dine In'
               ? `Dine In: ${tableNo || '-'}`
               : 'Takeaway'}
@@ -94,8 +95,8 @@ export default function Receipt({
         </div>
         <div className="text-left">{time}</div>
         <div className="flex items-baseline">
-          <div className={`${itemColWidth} text-left shrink-0`}>Cashier: {DEFAULT_CASHIER}</div>
-          <div className="flex-1 text-left font-normal">Bill No.: {billNo}</div>
+          <div className={`${itemColWidth} text-left shrink-0 whitespace-nowrap`}>Cashier: {DEFAULT_CASHIER}</div>
+          <div className="flex-1 text-left font-normal whitespace-nowrap">Bill No.: {billNo}</div>
         </div>
       </div>
 
@@ -105,9 +106,9 @@ export default function Receipt({
       {/* 8. Table Header (Normal font weight, Qty. starts aligned with Dine In / Bill No.) */}
       <div className="flex justify-between items-center font-normal py-0.5">
         <div className={`${itemColWidth} text-left`}>Item</div>
-        <div className={`${qtyColWidth} text-center shrink-0`}>Qty.</div>
-        <div className={`${priceColWidth} text-right shrink-0`}>Price</div>
-        <div className={`${amountColWidth} text-right shrink-0`}>Amount</div>
+        <div className={`${qtyColWidth} text-center shrink-0 whitespace-nowrap`}>Qty.</div>
+        <div className={`${priceColWidth} text-right shrink-0 whitespace-nowrap`}>Price</div>
+        <div className={`${amountColWidth} text-right shrink-0 whitespace-nowrap`}>Amount</div>
       </div>
 
       {/* 9. Solid Divider Line 4 */}
@@ -137,15 +138,15 @@ export default function Receipt({
                   )}
                 </div>
                 {/* Qty (centered right under Qty. header) */}
-                <div className={`${qtyColWidth} text-center shrink-0 font-normal`}>
+                <div className={`${qtyColWidth} text-center shrink-0 font-normal whitespace-nowrap`}>
                   {itemQty}
                 </div>
                 {/* Price */}
-                <div className={`${priceColWidth} text-right shrink-0 font-normal`}>
+                <div className={`${priceColWidth} text-right shrink-0 font-normal whitespace-nowrap`}>
                   {itemPrice.toFixed(2)}
                 </div>
                 {/* Amount */}
-                <div className={`${amountColWidth} text-right shrink-0 font-normal`}>
+                <div className={`${amountColWidth} text-right shrink-0 font-normal whitespace-nowrap`}>
                   {itemAmount}
                 </div>
               </div>
@@ -159,9 +160,9 @@ export default function Receipt({
 
       {/* 12. Totals Row (Total Qty moved little right, Sub Total balanced, Amount aligned) */}
       <div className="flex items-center justify-between py-0.5 font-normal">
-        <div className="shrink-0 pl-3.5">Total Qty: {totalQty}</div>
-        <div className="flex-1 text-right pr-4">Sub Total</div>
-        <div className={`${amountColWidth} text-right shrink-0`}>
+        <div className="shrink-0 pl-3.5 whitespace-nowrap">Total Qty: {totalQty}</div>
+        <div className="flex-1 text-right pr-3 whitespace-nowrap">Sub Total</div>
+        <div className={`${amountColWidth} text-right shrink-0 whitespace-nowrap`}>
           {Number(subtotal).toFixed(2)}
         </div>
       </div>
@@ -170,7 +171,7 @@ export default function Receipt({
       <div className="border-t-2 border-black my-0.5 w-full" />
 
       {/* 14. Grand Total (Right aligned) */}
-      <div className="text-right py-0.5 font-bold text-[13.5px]">
+      <div className={`text-right py-0.5 font-bold ${is58mm ? 'text-[12.5px]' : 'text-[13.5px]'}`}>
         Grand Total &nbsp;₹{Number(grandTotal).toFixed(2)}
       </div>
 

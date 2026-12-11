@@ -85,6 +85,18 @@ export default function Header({
               >
                 58mm
               </button>
+              <button
+                type="button"
+                onClick={() => setPaperWidth('a4')}
+                className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
+                  paperWidth === 'a4'
+                    ? 'bg-amber-600 text-white font-semibold shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="A4 Sheet (Multiple 80mm Bills)"
+              >
+                A4
+              </button>
             </div>
 
             {/* Users Button (Admin Only) */}
@@ -257,6 +269,16 @@ export default function Header({
                 }`}
               >
                 58mm
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaperWidth('a4')}
+                className={`px-2 py-1 rounded text-xs font-semibold cursor-pointer ${
+                  paperWidth === 'a4' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600'
+                }`}
+                title="A4 Sheet (Multiple 80mm Bills)"
+              >
+                A4
               </button>
             </div>
 

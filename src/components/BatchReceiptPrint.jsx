@@ -1,28 +1,19 @@
 import React from 'react';
 import Receipt from './Receipt';
+import A4SheetLayout from './A4SheetLayout';
+import { normalizeBillForReceipt } from '../utils/a4Layout';
 
 export default function BatchReceiptPrint({ bills, paperWidth = '80mm' }) {
   if (!bills || bills.length === 0) return null;
 
+  if (paperWidth === 'a4') {
+    return <A4SheetLayout bills={bills} mode="print" />;
+  }
+
   return (
     <div className="batch-print-container print-only">
       {bills.map((bill, index) => {
-        // Normalize bill format for Receipt component
-        const formattedBill = {
-          shopName: bill.shopName || 'Pretty Bakes & Cafe',
-          billNo: bill.bill_no || bill.billNo,
-          date: bill.date,
-          time: bill.time,
-          customerName: bill.customer_name || bill.customerName,
-          cashier: bill.cashier || 'biller',
-          orderType: bill.order_type || bill.orderType || 'Dine In',
-          tableNo: bill.table_no || bill.tableNo || '1',
-          paymentMode: bill.payment_mode || bill.paymentMode || 'Cash',
-          items: bill.items || [],
-          totalQty: bill.total_qty || bill.totalQty,
-          subtotal: bill.subtotal,
-          grandTotal: bill.grand_total || bill.grandTotal,
-        };
+        const formattedBill = normalizeBillForReceipt(bill);
 
         return (
           <div
