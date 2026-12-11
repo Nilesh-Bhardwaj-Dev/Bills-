@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   calculateSubtotal,
   calculateTotalQty,
@@ -15,7 +15,10 @@ import {
   PAPER_WIDTH_STORAGE_KEY,
   VALID_PAPER_MODES,
 } from '../utils/a4Layout';
-import { fetchLatestBillNumberFromCloud } from '../lib/supabase';
+import {
+  checkDuplicateBillNumber,
+  fetchNextAvailableBillNumberFromCloud,
+} from '../lib/supabase';
 
 // Initial sample items matching reference receipt
 const SAMPLE_RECEIPT_ITEMS = [
@@ -46,7 +49,18 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
   const normalizedInitialCashier = (initialCashier || DEFAULT_CASHIER).trim().toLowerCase();
   const [shopName, setShopName] = useState(SHOP_NAME);
   const [billId, setBillId] = useState(null);
-  const [billNo, setBillNo] = useState('14384');
+  const [billNo, setBillNoState] = useState('14384');
+  const [duplicateBill, setDuplicateBill] = useState(null);
+  const [suggestedNextBillNo, setSuggestedNextBillNo] = useState('');
+  const [isCheckingBillNo, setIsCheckingBillNo] = useState(false);
+  const hasManualBillNoRef = useRef(false);
+
+  const setBillNo = useCallback((nextValue) => {
+    hasManualBillNoRef.current = true;
+    setBillNoState(nextValue);
+    setDuplicateBill(null);
+    setSuggestedNextBillNo('');
+  }, []);
   const [date, setDate] = useState(() => formatDateDDMMYY());
   const [time, setTime] = useState(() => formatTimeHHMM());
   const [customerName, setCustomerName] = useState('');
@@ -81,19 +95,99 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
   const [error, setError] = useState('');
   const [billStatus, setBillStatus] = useState('saved');
 
-  // Auto-sync next bill number from Supabase on mount
+  // Auto-sync next unused bill number from Supabase on mount
   useEffect(() => {
+    let cancelled = false;
     async function syncBillNo() {
       try {
-        const latestNum = await fetchLatestBillNumberFromCloud();
-        if (latestNum && latestNum >= 14384) {
-          setBillNo(String(latestNum + 1));
+        const nextAvailable = await fetchNextAvailableBillNumberFromCloud();
+        if (!cancelled && nextAvailable && !hasManualBillNoRef.current) {
+          setBillNoState(nextAvailable);
         }
       } catch (err) {
         console.warn('Failed to sync bill number from cloud:', err);
       }
     }
     syncBillNo();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced live duplicate bill number check as the cashier types
+  useEffect(() => {
+    let cancelled = false;
+    const trimmed = String(billNo || '').trim();
+
+    const timer = setTimeout(async () => {
+      if (!trimmed) {
+        if (!cancelled) {
+          setDuplicateBill(null);
+          setSuggestedNextBillNo('');
+          setIsCheckingBillNo(false);
+        }
+        return;
+      }
+
+      if (!cancelled) {
+        setIsCheckingBillNo(true);
+      }
+
+      try {
+        const result = await checkDuplicateBillNumber(trimmed, billId);
+        if (cancelled) return;
+
+        if (result.isDuplicate) {
+          const nextNo = await fetchNextAvailableBillNumberFromCloud();
+          if (!cancelled) {
+            setDuplicateBill(result.existingBill);
+            setSuggestedNextBillNo(nextNo);
+          }
+        } else {
+          setDuplicateBill(null);
+          setSuggestedNextBillNo('');
+        }
+      } catch (err) {
+        console.warn('Live duplicate bill check failed:', err);
+      } finally {
+        if (!cancelled) {
+          setIsCheckingBillNo(false);
+        }
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [billNo, billId]);
+
+  const applyNextAvailableBillNo = useCallback(async () => {
+    try {
+      const nextNo = await fetchNextAvailableBillNumberFromCloud();
+      hasManualBillNoRef.current = false;
+      setBillNoState(nextNo);
+      setDuplicateBill(null);
+      setSuggestedNextBillNo('');
+      setError('');
+      return nextNo;
+    } catch (err) {
+      console.warn('Could not fetch next available bill number:', err);
+      if (suggestedNextBillNo) {
+        setBillNoState(suggestedNextBillNo);
+        setDuplicateBill(null);
+        setError('');
+        return suggestedNextBillNo;
+      }
+      return billNo;
+    }
+  }, [suggestedNextBillNo, billNo]);
+
+  const reportDuplicateBill = useCallback((existingBill, nextNo = '') => {
+    setDuplicateBill(existingBill || null);
+    if (nextNo) {
+      setSuggestedNextBillNo(nextNo);
+    }
   }, []);
 
   // Calculations
@@ -204,8 +298,11 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
   const startNewBill = useCallback(() => {
     const currentNum = parseInt(billNo, 10);
     const nextNum = !isNaN(currentNum) ? String(currentNum + 1) : generateNextBillNo();
+    hasManualBillNoRef.current = false;
     setBillId(null);
-    setBillNo(nextNum);
+    setBillNoState(nextNum);
+    setDuplicateBill(null);
+    setSuggestedNextBillNo('');
     refreshDateTime();
     setCustomerName('');
     setTableNo('');
@@ -215,12 +312,26 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
     setItems([]);
     setBillStatus('saved');
     setError('');
+
+    // Reconcile with cloud in case another cashier saved a bill concurrently
+    fetchNextAvailableBillNumberFromCloud()
+      .then((cloudNext) => {
+        if (cloudNext && !hasManualBillNoRef.current) {
+          setBillNoState(cloudNext);
+        }
+      })
+      .catch((err) => {
+        console.warn('Could not sync next bill number on new bill:', err);
+      });
   }, [billNo, refreshDateTime, initialCashier]);
 
   // Load sample bill (reference receipt)
   const loadReferenceBill = useCallback(() => {
+    hasManualBillNoRef.current = true;
     setBillId(null);
-    setBillNo('14384');
+    setBillNoState('14384');
+    setDuplicateBill(null);
+    setSuggestedNextBillNo('');
     setDate('20/11/26');
     setTime('20:31');
     setCustomerName('');
@@ -235,8 +346,11 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
 
   // Load an existing bill from History
   const loadExistingBill = useCallback((bill) => {
+    hasManualBillNoRef.current = true;
     setBillId(bill.id || null);
-    setBillNo(bill.bill_no || bill.billNo || '');
+    setBillNoState(bill.bill_no || bill.billNo || '');
+    setDuplicateBill(null);
+    setSuggestedNextBillNo('');
     setDate(bill.date || formatDateDDMMYY());
     setTime(bill.time || formatTimeHHMM());
     setCustomerName(bill.customer_name || bill.customerName || '');
@@ -296,6 +410,11 @@ export function useBilling(initialCashier = DEFAULT_CASHIER) {
     setShopName,
     billNo,
     setBillNo,
+    duplicateBill,
+    suggestedNextBillNo,
+    isCheckingBillNo,
+    applyNextAvailableBillNo,
+    reportDuplicateBill,
     date,
     setDate,
     time,

@@ -10,8 +10,11 @@ import {
   User,
   Hash,
   RotateCw,
+  AlertTriangle,
+  ListFilter,
 } from 'lucide-react';
 import { DEFAULT_CASHIER, ORDER_TYPES, PAYMENT_MODES } from '../utils/constants';
+import { formatCurrency } from '../utils/formatters';
 
 // Convert DD/MM/YY (or DD/MM/YYYY) to YYYY-MM-DD
 function toIsoDate(dStr) {
@@ -60,6 +63,11 @@ export default function BillDetailsForm({
   setCashier: _setCashier,
   isAdmin = false,
   onRefreshDateTime,
+  duplicateBill = null,
+  suggestedNextBillNo = '',
+  isCheckingBillNo = false,
+  onUseNextBillNo,
+  onOpenDateBills,
 }) {
   const quickTables = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14'];
   const datePickerRef = useRef(null);
@@ -108,18 +116,31 @@ export default function BillDetailsForm({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
           {/* Bill No */}
           <div>
-            <label className="block font-medium text-slate-700 mb-1">
-              Bill No.
-            </label>
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="font-medium text-slate-700">
+                Bill No.
+              </label>
+              {isCheckingBillNo && (
+                <span className="text-[10px] text-slate-400">Checking...</span>
+              )}
+            </div>
             <div className="relative">
               <input
                 type="text"
                 value={billNo}
                 onChange={(e) => setBillNo(e.target.value)}
-                className="w-full pl-7 pr-2 py-2 sm:py-1.5 border border-slate-200 rounded-lg text-slate-900 font-mono font-bold text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none transition-all min-h-[38px] sm:min-h-0"
+                className={`w-full pl-7 pr-2 py-2 sm:py-1.5 border rounded-lg font-mono font-bold text-xs outline-none transition-all min-h-[38px] sm:min-h-0 ${
+                  duplicateBill
+                    ? 'border-rose-400 bg-rose-50/40 text-rose-900 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500'
+                    : 'border-slate-200 text-slate-900 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500'
+                }`}
                 placeholder="14384"
               />
-              <Hash className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+              <Hash
+                className={`w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 ${
+                  duplicateBill ? 'text-rose-500' : 'text-slate-400'
+                }`}
+              />
             </div>
           </div>
 
@@ -174,6 +195,17 @@ export default function BillDetailsForm({
                 <Calendar className="w-3.5 h-3.5" />
               </button>
             </div>
+            {typeof onOpenDateBills === 'function' && (
+              <button
+                type="button"
+                onClick={onOpenDateBills}
+                className="mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-semibold text-amber-800 transition-colors cursor-pointer"
+                title="View all bills for this date or a custom date range"
+              >
+                <ListFilter className="w-3 h-3 text-amber-700 shrink-0" />
+                <span className="truncate">View Bills ({date || 'Date'})</span>
+              </button>
+            )}
           </div>
 
           {/* Time */}
@@ -218,6 +250,34 @@ export default function BillDetailsForm({
             </div>
           </div>
         </div>
+
+        {/* Live Duplicate Bill Number Warning Banner */}
+        {duplicateBill && (
+          <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <span className="font-bold">
+                  Duplicate Bill #{String(billNo || '').trim()}:
+                </span>{' '}
+                <span>
+                  already exists ({duplicateBill.date || '-'} •{' '}
+                  {formatCurrency(duplicateBill.grand_total ?? duplicateBill.grandTotal ?? 0)} • by{' '}
+                  {duplicateBill.cashier || 'biller'})
+                </span>
+              </div>
+            </div>
+            {typeof onUseNextBillNo === 'function' && (
+              <button
+                type="button"
+                onClick={onUseNextBillNo}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-[11px] shrink-0 cursor-pointer transition-colors"
+              >
+                {suggestedNextBillNo ? `Use #${suggestedNextBillNo}` : 'Use Next Available'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Customer Name */}
         <div>

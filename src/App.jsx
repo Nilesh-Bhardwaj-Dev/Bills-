@@ -11,6 +11,7 @@ import BillsHistoryModal from './components/BillsHistoryModal';
 import BatchReceiptPrint from './components/BatchReceiptPrint';
 import A4SheetLayout from './components/A4SheetLayout';
 import A4BatchPreviewModal from './components/A4BatchPreviewModal';
+import DateBillsPopupModal from './components/DateBillsPopupModal';
 import LoginModal from './components/LoginModal';
 import UserManagementModal from './components/UserManagementModal';
 import { useAuth } from './context/AuthContext';
@@ -20,6 +21,8 @@ import {
   saveBillToCloud,
   updateBillStatusInCloud,
   fetchBillsFromCloud,
+  checkDuplicateBillNumber,
+  fetchNextAvailableBillNumberFromCloud,
 } from './lib/supabase';
 import { Eye, AlertCircle, CheckCircle2, Save, Printer, ShoppingCart, FileText } from 'lucide-react';
 import { formatCurrency } from './utils/formatters';
@@ -44,6 +47,11 @@ function BillingWorkspace() {
     setBillId,
     billNo,
     setBillNo,
+    duplicateBill,
+    suggestedNextBillNo,
+    isCheckingBillNo,
+    applyNextAvailableBillNo,
+    reportDuplicateBill,
     date,
     setDate,
     time,
@@ -81,6 +89,7 @@ function BillingWorkspace() {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isUsersOpen, setIsUsersOpen] = useState(false);
+  const [isDateBillsOpen, setIsDateBillsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [mobileTab, setMobileTab] = useState('all'); // 'all' | 'entry' | 'items'
   const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
@@ -132,6 +141,34 @@ function BillingWorkspace() {
     refreshUnprintedCount();
   }, [refreshUnprintedCount, historyRefreshTrigger]);
 
+  // Verify bill number is non-empty and not duplicated globally before saving/printing
+  const verifyBillNumberBeforeCommit = useCallback(async () => {
+    const trimmed = String(billNo || '').trim();
+    if (!trimmed) {
+      setError('Bill number cannot be empty.');
+      return false;
+    }
+
+    try {
+      const dupCheck = await checkDuplicateBillNumber(trimmed, billData.id || null);
+      if (dupCheck.isDuplicate) {
+        const nextNo = await fetchNextAvailableBillNumberFromCloud();
+        reportDuplicateBill(dupCheck.existingBill, nextNo);
+        const existing = dupCheck.existingBill || {};
+        setError(
+          `Bill #${trimmed} already exists (${existing.date || '-'} • ${formatCurrency(
+            existing.grand_total ?? existing.grandTotal ?? 0
+          )} • by ${existing.cashier || 'biller'}). Please use an unused bill number.`
+        );
+        return false;
+      }
+    } catch (err) {
+      console.warn('Could not run pre-commit duplicate bill check:', err);
+    }
+
+    return true;
+  }, [billNo, billData.id, reportDuplicateBill, setError]);
+
   // Handler: Save Bill (Print Later)
   const handleSaveBill = useCallback(async () => {
     if (items.length === 0) {
@@ -141,13 +178,23 @@ function BillingWorkspace() {
     setError('');
     setIsSaving(true);
 
-    const resolvedCashier = isAdmin
-      ? (billData.cashier || currentUsername).trim().toLowerCase()
-      : currentUsername;
-    const billToSave = { ...billData, cashier: resolvedCashier };
-
     try {
+      const canSave = await verifyBillNumberBeforeCommit();
+      if (!canSave) return;
+
+      const resolvedCashier = isAdmin
+        ? (billData.cashier || currentUsername).trim().toLowerCase()
+        : currentUsername;
+      const billToSave = { ...billData, cashier: resolvedCashier };
+
       const res = await saveBillToCloud(billToSave, 'saved');
+      if (res && res.isDuplicate) {
+        const nextNo = await fetchNextAvailableBillNumberFromCloud();
+        reportDuplicateBill(res.existingBill, nextNo);
+        setError(res.error || `Bill #${billToSave.billNo} already exists.`);
+        return;
+      }
+
       if (res && res.bill) {
         if (res.bill.id) {
           setBillId(res.bill.id);
@@ -174,7 +221,17 @@ function BillingWorkspace() {
     } finally {
       setIsSaving(false);
     }
-  }, [billData, items.length, isAdmin, currentUsername, setError, setBillId, startNewBill]);
+  }, [
+    billData,
+    items.length,
+    isAdmin,
+    currentUsername,
+    verifyBillNumberBeforeCommit,
+    reportDuplicateBill,
+    setError,
+    setBillId,
+    startNewBill,
+  ]);
 
   // Handler: Print Bill (Immediately saves to DB with status='printed' and prints receipt)
   const handlePrint = useCallback(async (copiesArg = 1) => {
@@ -183,6 +240,9 @@ function BillingWorkspace() {
       return;
     }
     setError('');
+
+    const canPrint = await verifyBillNumberBeforeCommit();
+    if (!canPrint) return;
 
     // Guard against SyntheticEvent when wired directly to onClick={handlePrint}
     const safeCopies =
@@ -200,6 +260,13 @@ function BillingWorkspace() {
     // Save as printed in Supabase
     try {
       const res = await saveBillToCloud(billToSave, 'printed');
+      if (res && res.isDuplicate) {
+        const nextNo = await fetchNextAvailableBillNumberFromCloud();
+        reportDuplicateBill(res.existingBill, nextNo);
+        setSinglePrintCopies(1);
+        setError(res.error || `Bill #${billToSave.billNo} already exists.`);
+        return;
+      }
       if (res && res.bill && res.bill.id) {
         setBillId(res.bill.id);
       }
@@ -244,7 +311,18 @@ function BillingWorkspace() {
     } else {
       triggerPrintAndPrompt();
     }
-  }, [billData, items.length, isAdmin, currentUsername, paperWidth, setError, setBillId, startNewBill]);
+  }, [
+    billData,
+    items.length,
+    isAdmin,
+    currentUsername,
+    paperWidth,
+    verifyBillNumberBeforeCommit,
+    reportDuplicateBill,
+    setError,
+    setBillId,
+    startNewBill,
+  ]);
 
   // Execute batch print (used directly for thermal or after A4 preview confirmation)
   const executeBatchPrint = useCallback(async (selectedBills) => {
@@ -437,18 +515,29 @@ function BillingWorkspace() {
         {/* Global Error Banner */}
         {error && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-3 w-full">
-            <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl flex items-center justify-between text-xs">
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span className="font-medium">{error}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setError('')}
-                className="text-rose-600 font-bold hover:text-rose-800 cursor-pointer"
-              >
-                Dismiss
-              </button>
+              <div className="flex items-center gap-2">
+                {duplicateBill && (
+                  <button
+                    type="button"
+                    onClick={applyNextAvailableBillNo}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer transition-colors"
+                  >
+                    {suggestedNextBillNo ? `Use #${suggestedNextBillNo}` : 'Use Next Available'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setError('')}
+                  className="text-rose-600 font-bold hover:text-rose-800 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -516,6 +605,11 @@ function BillingWorkspace() {
                 setCashier={setCashier}
                 isAdmin={isAdmin}
                 onRefreshDateTime={refreshDateTime}
+                duplicateBill={duplicateBill}
+                suggestedNextBillNo={suggestedNextBillNo}
+                isCheckingBillNo={isCheckingBillNo}
+                onUseNextBillNo={applyNextAvailableBillNo}
+                onOpenDateBills={() => setIsDateBillsOpen(true)}
               />
 
               <ItemEntryForm
@@ -714,6 +808,24 @@ function BillingWorkspace() {
         isOpen={isUsersOpen}
         onClose={() => setIsUsersOpen(false)}
       />
+
+      {/* Date Range Bills Reference Popup */}
+      {isDateBillsOpen && (
+        <DateBillsPopupModal
+          key={date}
+          selectedDate={date}
+          onClose={() => setIsDateBillsOpen(false)}
+          onUseNextBillNo={(nextNo) => {
+            if (nextNo) {
+              setBillNo(nextNo);
+              setError('');
+            } else {
+              applyNextAvailableBillNo();
+            }
+            setIsDateBillsOpen(false);
+          }}
+        />
+      )}
 
       {/* Confirmation Modal */}
       <ConfirmModal
